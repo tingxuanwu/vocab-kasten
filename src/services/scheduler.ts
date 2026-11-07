@@ -22,7 +22,7 @@ export function addDays(date: Date, days: number): string {
 
 /** Interval after the Nth consecutive Remembered (1-based). */
 export function rememberedInterval(consecutive: number): number {
-  return REMEMBERED_INTERVALS[Math.min(consecutive, REMEMBERED_INTERVALS.length) - 1];
+  return REMEMBERED_INTERVALS[Math.min(consecutive, REMEMBERED_INTERVALS.length) - 1] ?? 30;
 }
 
 export function nextSchedule(

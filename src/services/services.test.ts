@@ -126,6 +126,6 @@ describe("mock service", () => {
     expect(s.totalEntries).toBe(1);
     expect(s.reviewedThisWeek).toBe(1);
     expect(s.weeklyActivity).toHaveLength(7);
-    expect(s.weeklyActivity[6].count).toBe(1);
+    expect(s.weeklyActivity[6]?.count).toBe(1);
   });
 });
