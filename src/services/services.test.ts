@@ -128,4 +128,17 @@ describe("mock service", () => {
     expect(s.weeklyActivity).toHaveLength(7);
     expect(s.weeklyActivity[6]?.count).toBe(1);
   });
+
+  it("dashboard counts each word once even when reviewed repeatedly", async () => {
+    const { svc } = setup();
+    const a = await svc.createEntry({ term: "a", meaning: "x" });
+    const b = await svc.createEntry({ term: "b", meaning: "y" });
+    await svc.submitReview(a.id, "remembered");
+    await svc.submitReview(a.id, "remembered");
+    await svc.submitReview(a.id, "again");
+    await svc.submitReview(b.id, "remembered");
+    const s = await svc.getDashboardStats();
+    expect(s.reviewedThisWeek).toBe(2);
+    expect(s.weeklyActivity[6]?.count).toBe(4);
+  });
 });
