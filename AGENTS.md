@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Architecture
+- All backend calls go through `src/services` (`VocabService` interface); UI never calls storage/APIs directly — so the mock (`mock.ts`) can be swapped for a real backend in `services/index.ts` alone.
+- Scheduling rules live in pure `src/services/scheduler.ts` so they are unit-testable.
+- Data routes use `ssr: false` because the mock backend lives in browser storage.
