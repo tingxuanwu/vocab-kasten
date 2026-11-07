@@ -88,7 +88,7 @@ function VocabularyPage() {
                 {isComplete(e) ? (
                   <p className="text-sm text-muted-foreground">{e.meaning}</p>
                 ) : (
-                  <span className="mt-1 inline-block rounded-full bg-accent/40 px-2 py-0.5 text-xs font-medium">Meaning to add</span>
+                  <span className="mt-1 inline-block rounded-full bg-accent/40 px-2 py-0.5 text-xs font-medium">No meaning yet</span>
                 )}
               </Link>
             </li>
