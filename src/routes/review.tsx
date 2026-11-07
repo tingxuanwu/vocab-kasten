@@ -1,0 +1,98 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { toast } from "sonner";
+import { queryKeys, services, type ReviewResult } from "@/services";
+import { btn, ErrorNote, Loading } from "@/components/AppShell";
+
+export const Route = createFileRoute("/review")({
+  ssr: false,
+  head: () => ({
+    meta: [
+      { title: "Review — VocabKasten" },
+      { name: "description", content: "Flashcard review of your German vocabulary." },
+      { property: "og:title", content: "Review — VocabKasten" },
+      { property: "og:description", content: "Flashcard review of your German vocabulary." },
+    ],
+  }),
+  component: ReviewPage,
+});
+
+function ReviewPage() {
+  const qc = useQueryClient();
+  // Snapshot the queue once per session so cards don't reshuffle as they're answered.
+  const q = useQuery({ queryKey: queryKeys.queue, queryFn: () => services.getReviewQueue(), staleTime: Infinity });
+  const [index, setIndex] = useState(0);
+  const [revealed, setRevealed] = useState(false);
+  const [showExample, setShowExample] = useState(false);
+  const [done, setDone] = useState(0);
+
+  const submit = useMutation({
+    mutationFn: ({ id, result }: { id: string; result: ReviewResult }) => services.submitReview(id, result),
+    onSuccess: () => {
+      setDone((d) => d + 1);
+      setIndex((i) => i + 1);
+      setRevealed(false);
+      setShowExample(false);
+      qc.invalidateQueries({ queryKey: queryKeys.stats });
+      qc.invalidateQueries({ queryKey: queryKeys.all });
+    },
+    onError: () => toast.error("Couldn't record that review. Please try again."),
+  });
+
+  if (q.isLoading) return <Loading />;
+  if (q.error) return <ErrorNote message="Couldn't load your review cards." />;
+  const card = q.data![index];
+
+  if (!card)
+    return (
+      <div className="index-card mx-auto max-w-lg p-10 text-center">
+        <h1 className="font-display text-3xl font-semibold">{done ? "Nice work!" : "Nothing to review right now"}</h1>
+        <p className="mt-2 text-muted-foreground">
+          {done ? `You reviewed ${done} ${done === 1 ? "word" : "words"}.` : "Words with a meaning will show up here when they're due."}
+        </p>
+        <div className="mt-6 flex justify-center gap-3">
+          <Link to="/vocabulary" className={btn.outline}>Go to vocabulary</Link>
+          {done > 0 && (
+            <button className={btn.primary} onClick={() => { setIndex(0); setDone(0); qc.invalidateQueries({ queryKey: queryKeys.queue }); }}>
+              Check again
+            </button>
+          )}
+        </div>
+      </div>
+    );
+
+  return (
+    <div className="mx-auto max-w-lg space-y-4">
+      <p className="text-sm text-muted-foreground">Card {index + 1} of {q.data!.length}</p>
+      <div className="index-card index-card-ruled flex min-h-72 flex-col items-center justify-center p-8 text-center">
+        <p className="font-display text-4xl font-semibold" data-testid="card-term">{card.term}</p>
+        {revealed && (
+          <div className="mt-6 space-y-3">
+            <p className="text-xl">{card.meaning}</p>
+            {card.explanation && <p className="text-sm text-muted-foreground">{card.explanation}</p>}
+            {card.example_sentence &&
+              (showExample ? (
+                <div className="text-sm">
+                  <p className="italic">{card.example_sentence}</p>
+                  {card.example_translation && <p className="text-muted-foreground">{card.example_translation}</p>}
+                </div>
+              ) : (
+                <button className="text-sm font-medium text-primary underline underline-offset-4" onClick={() => setShowExample(true)}>
+                  Show example
+                </button>
+              ))}
+          </div>
+        )}
+      </div>
+      {revealed ? (
+        <div className="grid grid-cols-2 gap-3">
+          <button className={btn.outline} disabled={submit.isPending} onClick={() => submit.mutate({ id: card.id, result: "again" })}>Again</button>
+          <button className={btn.success} disabled={submit.isPending} onClick={() => submit.mutate({ id: card.id, result: "remembered" })}>Remembered</button>
+        </div>
+      ) : (
+        <button className={`${btn.primary} w-full`} onClick={() => setRevealed(true)} autoFocus>Reveal answer</button>
+      )}
+    </div>
+  );
+}
