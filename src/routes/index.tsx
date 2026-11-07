@@ -36,7 +36,7 @@ function Dashboard() {
 
       <section className="grid gap-4 sm:grid-cols-2">
         <Stat label="Words & phrases collected" value={data.totalEntries} />
-        <Stat label="Reviews this week" value={data.reviewedThisWeek} />
+        <Stat label="Reviewed this week" value={data.reviewedThisWeek} />
       </section>
 
       <section className="index-card p-6">
