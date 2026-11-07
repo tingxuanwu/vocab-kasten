@@ -44,6 +44,7 @@ function EntryPage() {
     onSuccess: () => {
       toast.success("Saved");
       qc.invalidateQueries();
+      navigate({ to: "/vocabulary" });
     },
     onError: () => toast.error("Couldn't save. Please try again."),
   });

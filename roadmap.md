@@ -1,0 +1,3 @@
+- [ ] Return to the vocabulary list after a successful edit.
+- [ ] Allow repeat reviews when no cards are due.
+- [ ] Test and verify both flows.
