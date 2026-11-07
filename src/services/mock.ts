@@ -196,9 +196,13 @@ export function createMockService(options: MockOptions = {}): VocabService {
         if (counts.has(d)) counts.set(d, counts.get(d)! + 1);
       }
       const weeklyActivity = days.map((date) => ({ date, count: counts.get(date)! }));
+      // A word reviewed several times this week still counts once.
+      const reviewedThisWeek = new Set(
+        state.events.filter((ev) => counts.has(localDay(new Date(ev.reviewed_at)))).map((ev) => ev.vocabulary_entry_id),
+      ).size;
       return delay({
         totalEntries: state.entries.length,
-        reviewedThisWeek: weeklyActivity.reduce((s, d) => s + d.count, 0),
+        reviewedThisWeek,
         weeklyActivity,
       });
     },
