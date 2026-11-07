@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { queryKeys, services, type ReviewResult } from "@/services";
+import { isComplete } from "@/services/scheduler";
 import { btn, ErrorNote, Loading } from "@/components/AppShell";
 
 export const Route = createFileRoute("/review")({
@@ -12,6 +13,8 @@ export const Route = createFileRoute("/review")({
       { title: "Review — VocabKasten" },
       { name: "description", content: "Flashcard review of your German vocabulary." },
       { property: "og:title", content: "Review — VocabKasten" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
       { property: "og:description", content: "Flashcard review of your German vocabulary." },
     ],
   }),
@@ -26,6 +29,20 @@ function ReviewPage() {
   const [revealed, setRevealed] = useState(false);
   const [showExample, setShowExample] = useState(false);
   const [done, setDone] = useState(0);
+  const [practiceCards, setPracticeCards] = useState<typeof q.data>(undefined);
+
+  const restart = useMutation({
+    mutationFn: async () => (await services.listEntries()).filter(isComplete),
+    onSuccess: (cards) => {
+      setPracticeCards(cards);
+      setIndex(0);
+      setDone(0);
+      setRevealed(false);
+      setShowExample(false);
+      if (!cards.length) toast.info("Add a meaning to a word before reviewing it.");
+    },
+    onError: () => toast.error("Couldn't load your review cards. Please try again."),
+  });
 
   const submit = useMutation({
     mutationFn: ({ id, result }: { id: string; result: ReviewResult }) => services.submitReview(id, result),
@@ -42,7 +59,8 @@ function ReviewPage() {
 
   if (q.isLoading) return <Loading />;
   if (q.error) return <ErrorNote message="Couldn't load your review cards." />;
-  const card = q.data![index];
+  const cards = practiceCards ?? q.data ?? [];
+  const card = cards[index];
 
   if (!card)
     return (
@@ -53,18 +71,16 @@ function ReviewPage() {
         </p>
         <div className="mt-6 flex justify-center gap-3">
           <Link to="/vocabulary" className={btn.outline}>Go to vocabulary</Link>
-          {done > 0 && (
-            <button className={btn.primary} onClick={() => { setIndex(0); setDone(0); qc.invalidateQueries({ queryKey: queryKeys.queue }); }}>
-              Check again
-            </button>
-          )}
+          <button className={btn.primary} disabled={restart.isPending} onClick={() => restart.mutate()}>
+            {restart.isPending ? "Loading…" : "Review again"}
+          </button>
         </div>
       </div>
     );
 
   return (
     <div className="mx-auto max-w-lg space-y-4">
-      <p className="text-sm text-muted-foreground">Card {index + 1} of {q.data!.length}</p>
+      <p className="text-sm text-muted-foreground">Card {index + 1} of {cards.length}</p>
       <div className="index-card index-card-ruled flex min-h-72 flex-col items-center justify-center p-8 text-center">
         <p className="font-display text-4xl font-semibold" data-testid="card-term">{card.term}</p>
         {revealed && (
