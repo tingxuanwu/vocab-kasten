@@ -201,9 +201,9 @@ export function createMockService(options: MockOptions = {}): VocabService {
         state.events.filter((ev) => counts.has(localDay(new Date(ev.reviewed_at)))).map((ev) => ev.vocabulary_entry_id),
       ).size;
       return delay({
-        totalEntries: state.entries.length,
-        reviewedThisWeek,
-        weeklyActivity,
+        total_entries: state.entries.length,
+        reviewed_this_week: reviewedThisWeek,
+        weekly_activity: weeklyActivity,
       });
     },
   };

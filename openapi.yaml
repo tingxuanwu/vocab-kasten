@@ -436,18 +436,17 @@ components:
           type: integer
     DashboardStats:
       type: object
-      description: These fields are camelCase because the frontend's `DashboardStats` type is.
-      required: [totalEntries, reviewedThisWeek, weeklyActivity]
+      required: [total_entries, reviewed_this_week, weekly_activity]
       properties:
-        totalEntries:
+        total_entries:
           type: integer
           minimum: 0
           description: All entries, including incomplete ones
-        reviewedThisWeek:
+        reviewed_this_week:
           type: integer
           minimum: 0
           description: Distinct entries reviewed in the window. A word reviewed repeatedly counts once.
-        weeklyActivity:
+        weekly_activity:
           type: array
           description: Exactly seven days, oldest first, including days with a count of 0
           minItems: 7
@@ -455,9 +454,9 @@ components:
           items:
             $ref: '#/components/schemas/DailyActivity'
       example:
-        totalEntries: 5
-        reviewedThisWeek: 2
-        weeklyActivity:
+        total_entries: 5
+        reviewed_this_week: 2
+        weekly_activity:
           - { date: '2026-11-01', count: 0 }
           - { date: '2026-11-02', count: 3 }
           - { date: '2026-11-03', count: 0 }

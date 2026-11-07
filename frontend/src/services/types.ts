@@ -34,10 +34,10 @@ export interface EntryInput {
 }
 
 export interface DashboardStats {
-  totalEntries: number;
-  reviewedThisWeek: number;
+  total_entries: number;
+  reviewed_this_week: number;
   /** Last 7 days, oldest first. date = YYYY-MM-DD (local). */
-  weeklyActivity: { date: string; count: number }[];
+  weekly_activity: { date: string; count: number }[];
 }
 
 export interface VocabService {

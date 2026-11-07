@@ -22,7 +22,7 @@ function Dashboard() {
   const { data, isLoading, error } = useQuery({ queryKey: queryKeys.stats, queryFn: () => services.getDashboardStats() });
   if (isLoading) return <Loading />;
   if (error || !data) return <ErrorNote message="Couldn't load your progress. Please try again." />;
-  const max = Math.max(1, ...data.weeklyActivity.map((d) => d.count));
+  const max = Math.max(1, ...data.weekly_activity.map((d) => d.count));
 
   return (
     <div className="space-y-10">
@@ -35,14 +35,14 @@ function Dashboard() {
       </section>
 
       <section className="grid gap-4 sm:grid-cols-2">
-        <Stat label="Words & phrases collected" value={data.totalEntries} />
-        <Stat label="Reviewed this week" value={data.reviewedThisWeek} />
+        <Stat label="Words & phrases collected" value={data.total_entries} />
+        <Stat label="Reviewed this week" value={data.reviewed_this_week} />
       </section>
 
       <section className="index-card p-6">
         <h2 className="font-display text-xl font-semibold">This week</h2>
         <div className="mt-6 flex h-40 items-end gap-3" role="img" aria-label="Review activity over the last seven days">
-          {data.weeklyActivity.map((d) => (
+          {data.weekly_activity.map((d) => (
             <div key={d.date} className="flex flex-1 flex-col items-center gap-2">
               <span className="text-xs text-muted-foreground">{d.count || ""}</span>
               <div

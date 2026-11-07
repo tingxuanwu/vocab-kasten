@@ -123,10 +123,10 @@ describe("mock service", () => {
     advance(8);
     await svc.submitReview(e.id, "remembered");
     const s = await svc.getDashboardStats();
-    expect(s.totalEntries).toBe(1);
-    expect(s.reviewedThisWeek).toBe(1);
-    expect(s.weeklyActivity).toHaveLength(7);
-    expect(s.weeklyActivity[6]?.count).toBe(1);
+    expect(s.total_entries).toBe(1);
+    expect(s.reviewed_this_week).toBe(1);
+    expect(s.weekly_activity).toHaveLength(7);
+    expect(s.weekly_activity[6]?.count).toBe(1);
   });
 
   it("dashboard counts each word once even when reviewed repeatedly", async () => {
@@ -138,7 +138,7 @@ describe("mock service", () => {
     await svc.submitReview(a.id, "again");
     await svc.submitReview(b.id, "remembered");
     const s = await svc.getDashboardStats();
-    expect(s.reviewedThisWeek).toBe(2);
-    expect(s.weeklyActivity[6]?.count).toBe(4);
+    expect(s.reviewed_this_week).toBe(2);
+    expect(s.weekly_activity[6]?.count).toBe(4);
   });
 });
