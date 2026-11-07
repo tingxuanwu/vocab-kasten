@@ -13,6 +13,8 @@ export const Route = createFileRoute("/vocabulary/")({
       { title: "Vocabulary — VocabKasten" },
       { name: "description", content: "Capture, search and manage your German words and phrases." },
       { property: "og:title", content: "Vocabulary — VocabKasten" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
       { property: "og:description", content: "Capture, search and manage your German words and phrases." },
     ],
   }),

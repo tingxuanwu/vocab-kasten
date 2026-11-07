@@ -33,3 +33,4 @@ use the editor.
 - All backend calls go through `src/services` (`VocabService` interface); UI never calls storage/APIs directly — so the mock (`mock.ts`) can be swapped for a real backend in `services/index.ts` alone.
 - Scheduling rules live in pure `src/services/scheduler.ts` so they are unit-testable.
 - Data routes use `ssr: false` because the mock backend lives in browser storage.
+- Repeat review sessions load complete entries through the service and snapshot them locally, independent of due dates, so replay remains available without changing queue eligibility.

@@ -10,6 +10,8 @@ export const Route = createFileRoute("/")({
       { title: "Dashboard — VocabKasten" },
       { name: "description", content: "Your German vocabulary collection and weekly review activity." },
       { property: "og:title", content: "Dashboard — VocabKasten" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
       { property: "og:description", content: "Your German vocabulary collection and weekly review activity." },
     ],
   }),

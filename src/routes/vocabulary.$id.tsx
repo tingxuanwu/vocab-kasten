@@ -12,6 +12,8 @@ export const Route = createFileRoute("/vocabulary/$id")({
       { title: "Edit entry — VocabKasten" },
       { name: "description", content: "View and edit a vocabulary entry." },
       { property: "og:title", content: "Edit entry — VocabKasten" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
       { property: "og:description", content: "View and edit a vocabulary entry." },
     ],
   }),

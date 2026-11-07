@@ -13,6 +13,8 @@ export const Route = createFileRoute("/review")({
       { title: "Review — VocabKasten" },
       { name: "description", content: "Flashcard review of your German vocabulary." },
       { property: "og:title", content: "Review — VocabKasten" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
       { property: "og:description", content: "Flashcard review of your German vocabulary." },
     ],
   }),
