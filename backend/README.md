@@ -33,8 +33,12 @@ uv run uvicorn app.main:app --port 8000
 
 | Environment variable | Default | Meaning |
 | --- | --- | --- |
-| `VOCABKASTEN_DATABASE_PATH` | `backend/data/vocabkasten.db` | SQLite file. A relative path is resolved against `backend/`. Missing folders are created on startup |
+| `VOCABKASTEN_DATABASE_URL` | `sqlite:///data/vocabkasten.db` (relative to `backend/`, so `backend/data/vocabkasten.db`) | [SQLAlchemy database URL](https://docs.sqlalchemy.org/en/20/core/engines.html#database-urls). A relative SQLite path (three slashes) is resolved against `backend/`, not the shell's folder. An absolute path takes four slashes: `sqlite:////home/me/vocab.db`. Query parameters such as `?timeout=30` are passed to SQLAlchemy. Missing folders of a SQLite file are created on startup. Spaces around the value are ignored; an empty value, an in-memory SQLite database or a database whose driver isn't installed stops the server at startup |
 | `VOCABKASTEN_CORS_ORIGINS` | `http://localhost:8080` (the frontend dev server) | Comma-separated list of allowed browser origins. Spaces around commas are ignored. An empty value allows no origins |
+
+SQLite is the only supported database in the MVP. The code keeps SQLite-specific setup to SQLite URLs, so another database could later be added by installing its driver and setting the URL, but nothing else is installed or tested. Passwords in the URL are never shown in errors or in the settings' `repr`.
+
+The old variable `VOCABKASTEN_DATABASE_PATH` was replaced by `VOCABKASTEN_DATABASE_URL` and is rejected: if it is set, startup fails and shows the equivalent `sqlite:///<path>` URL, even when `VOCABKASTEN_DATABASE_URL` is set too.
 
 The database starts empty. Tables are created on startup with SQLAlchemy's `create_all` (decision D2 in `_docs/tasks.md`), which never changes existing tables. During the MVP, reset the database after a schema change by deleting the file.
 
@@ -51,14 +55,15 @@ Each test uses its own temporary database, so the tests never create or change t
 ```
 app/
   main.py       app factory: CORS, startup, /api router
-  config.py     settings from environment variables
-  database.py   engine, foreign keys, sessions, get_db dependency
+  config.py     settings from environment variables, database URL checks, ConfigurationError
+  database.py   engine, SQLite-only setup (foreign keys, file folder), sessions, get_db dependency
   models/       SQLAlchemy models: vocabulary_entries and review_events, UTC timestamp column type
   schemas/      Pydantic request and response schemas, named after the openapi.yaml components
   services/     scheduling rules (scheduling.py): complete, due, intervals; pure, `now` passed in
   api/          routers, one module per resource (#5 to #8)
 tests/
   conftest.py   settings, client, session_factory and db fixtures with a temporary database
+  test_database.py  database URL, startup errors, SQLite setup
   test_models.py   tables, constraints, cascade deletes, text and timestamps
   test_schemas.py  validation, JSON output and the match with openapi.yaml
   test_scheduling.py  scheduling rules with a fixed `now`, no database
@@ -67,7 +72,10 @@ tests/
 ## Data model notes
 
 - Deleting an entry deletes its review events. The foreign key has `ON DELETE CASCADE`, so this also happens for deletes that bypass the ORM, and it depends on the `PRAGMA foreign_keys=ON` listener in `database.py`.
-- IDs are integers that are never reused (`AUTOINCREMENT`, which makes SQLite add its own `sqlite_sequence` table). The schemas turn them into strings for the API.
+- IDs are integers that are never reused. The schemas turn them into strings for the API. How this holds per database:
+  - SQLite: through the models' `sqlite_autoincrement` option (`AUTOINCREMENT`, which makes SQLite add its own `sqlite_sequence` table). Tested.
+  - PostgreSQL: through the integer primary key's sequence, which never hands out a value twice, so no extra option is needed. Not tested on PostgreSQL yet.
+  - Other databases aren't supported.
 - Timestamps are stored as UTC and read back as timezone-aware UTC values. Saving a timestamp without timezone information raises an error.
 - `review_events.result` has a database `CHECK` constraint allowing only `again` and `remembered`.
 - `EntryInput` limits the editable text fields (`term` 100, `meaning` 250, `explanation` 1000, `example_sentence` 250, `example_translation` 250 characters), defined once in `app/schemas/entry.py` as `MAX_LENGTHS` and counted on the value as submitted, before blank-to-null. The database columns themselves have no length limit.
