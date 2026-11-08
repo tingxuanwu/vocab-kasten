@@ -84,8 +84,9 @@ Tasks are listed in implementation order. Issues were filed by priority, P0 firs
 | T15 | [#13](https://github.com/tingxuanwu/vocab-kasten/issues/13) | Remove Lovable leftovers | P1 | Frontend | T13 |
 | T16 | [#14](https://github.com/tingxuanwu/vocab-kasten/issues/14) | Project README | P1 | Docs | T13 |
 | T17 | [#15](https://github.com/tingxuanwu/vocab-kasten/issues/15) | Keep search results stable while typing | P2 | Frontend | T13 |
+| T20 | [#23](https://github.com/tingxuanwu/vocab-kasten/issues/23) | Search finds umlauts and ß from ae, oe, ue and ss | P2 | Backend | T07 |
 
-**Order, not dependency:** T18 comes after T06 and before T07. It only needs T05, but it changes `app/config.py`, `app/database.py` and `tests/conftest.py`, which T07 to T10 build on, so it goes in before the endpoints. T18 was filed after the others, so its ID is out of order in this table. T19 comes after T18 and before T09: it only needs T05, but T09 is the first task that writes the interval fields through the API, so the contract, schemas and database should reject invalid intervals by then. Its ID is out of order for the same reason.
+**Order, not dependency:** T18 comes after T06 and before T07. It only needs T05, but it changes `app/config.py`, `app/database.py` and `tests/conftest.py`, which T07 to T10 build on, so it goes in before the endpoints. T18 was filed after the others, so its ID is out of order in this table. T19 comes after T18 and before T09: it only needs T05, but T09 is the first task that writes the interval fields through the API, so the contract, schemas and database should reject invalid intervals by then. Its ID is out of order for the same reason. T20 only needs T07 and can go in any time after it. It was filed later as a follow-up from #5, so it is listed last.
 
 **Can run in parallel:** T02 at any time; T05 and T06; T08, T09, and T10; T12 alongside all backend work, because it builds against `openapi.yaml`.
 
@@ -745,8 +746,8 @@ Tests, docs and the round trip
 - Calling these endpoints from the frontend's HTTP client, moved to #9, and switching the UI to them, moved to #10
 - Comparing the whole generated schema with `openapi.yaml`, moved to #12
 - Pagination, which the frontend and spec don't call for. The list returns every entry
-- Treating `ß` and `ss` as equal in search, which the spec doesn't require
-- Treating decomposed and composed Unicode (`A` + U+0308 and `Ä`) as equal in search or on save. The spec doesn't require it and the frontend sends what the learner typed. Follow-up to be filed
+- Not planned: treating composed and decomposed Unicode as equal (user decision, 2026-11-08)
+- Matching `ae`/`oe`/`ue`/`ss` to umlauts and `ß`, moved to #23
 - Searching in SQL, for example through a lowercased search column. Not needed for a single learner's collection, and it would need a schema change (decision D2)
 
 ## Constraints
@@ -1083,6 +1084,98 @@ Typing in search does not flash a loading state or send a request for every keys
 - Use TanStack Query features already in the project; do not add a library
 - This was found by reading the code, so confirm it in the browser first
 
+### T20: Search finds umlauts and ß from ae, oe, ue and ss ([#23](https://github.com/tingxuanwu/vocab-kasten/issues/23))
+
+**Priority:** P2. **Depends on:** T07.
+
+Learners without a German keyboard usually type `ae`, `oe`, `ue` and `ss` instead of `ä`, `ö`, `ü` and `ß`. Today (#5) search compares with `str.lower()` only, so `Aepfel` doesn't find `Äpfel` and `strasse` doesn't find `Straße`. This task changes matching only. #5's criterion "`strasse` doesn't find `die Straße` and `ß` doesn't find `Wasser`" is intentionally superseded by this issue (user decision, 2026-11-08).
+
+## Goal
+
+`GET /api/entries?search=…` treats `ä`/`ae`, `ö`/`oe`, `ü`/`ue` and `ß`/`ss` as equal, in any case and in both directions, by folding the search value and the stored `term` and `meaning` the same way before the substring test. Stored text is never changed, and every other search rule from #5 stays as it is.
+
+## Acceptance criteria
+
+The rule
+
+- [ ] Search folds the search value and each entry's `term` and `meaning` with the same function, in this order: `str.strip()` (search value only, as in #5), then `str.lower()`, then replace `ä` with `ae`, `ö` with `oe`, `ü` with `ue` and `ß` with `ss`. An entry matches if the folded value is a substring of the folded `term` or of the folded `meaning`
+- [ ] The folding is one small function (for example `fold_for_search(text: str) -> str` in the entries router or a `app/services/` module) with unit tests of its own: `fold_for_search("Äpfel") == "aepfel"`, `fold_for_search("STRAẞE") == "strasse"`, `fold_for_search("Müll") == "muell"`, `fold_for_search("Öl") == "oel"`, `fold_for_search("der Weg") == "der weg"`
+
+ASCII replacements find umlauts and ß
+
+- [ ] `Aepfel`, `aepfel` and `AEPFEL` each find `Äpfel`
+- [ ] `strasse`, `STRASSE` and `Strasse` each find `die Straße`
+- [ ] `Muell` finds `der Müll`, and `oel` finds `das Öl`
+- [ ] Partial values work across the replacement: `aepf` finds `Äpfel`, `stras` and `strass` find `die Straße`, and `mue` finds `der Müll`
+
+Umlauts and ß find ASCII spellings (the other direction)
+
+- [ ] `Äpfel` and `äpfel` find an entry the learner saved as `Aepfel`
+- [ ] `Straße` and `ß` find an entry saved as `Strasse`
+- [ ] `Müll` finds an entry saved as `Muell`
+
+Mixed spellings and case
+
+- [ ] `Straße`, `STRAßE`, `STRAẞE` (capital sharp s, U+1E9E), `strasse` and `straße` each find `die Straße`, and each returns the same results
+- [ ] A value that mixes both spellings, such as `Straße der Aepfel`, finds an entry with term `Strasse der Äpfel`
+- [ ] `ÄPFEL` and `äpfel` still find `Äpfel`, and `SEHN` still finds `die Sehnsucht` (the #5 case rules still hold)
+
+Broader matches that come with the rule (accepted, not bugs)
+
+- [ ] With entries `die Maße` and `die Masse`, `masse` finds both, and `Maße` finds both too
+- [ ] `ß` finds `das Wasser`, because `ß` folds to `ss`
+- [ ] `ue` finds the naturally spelled `das Feuer`, `neue` and `die Quelle`, and `ü` finds them too, because they contain `ue`
+- [ ] `ä` finds `Michael` and `ö` finds `der Poet`, because they contain `ae` and `oe`
+- [ ] A single letter also matches its umlaut: `a` finds `Äpfel` and `u` finds `der Müll`
+- [ ] These cases are tested as accepted behaviour, with test names that say so (for example `test_search_umlaut_folding_also_matches_natural_ue`), so a later change to the rule has to change a test on purpose
+
+Meaning field
+
+- [ ] The same folding applies to `meaning`, although meanings are in English (spec §2): an entry with meaning `blue` is found by `ü`, and an entry with meaning `Zürich` is found by `zuerich`
+
+Stored text is unchanged
+
+- [ ] An entry created as `Äpfel` with meaning `apples` is returned by a folded search with `term` exactly `Äpfel`. An entry created as `Aepfel` is returned with `term` exactly `Aepfel`. The search response items equal the `GET /api/entries/{id}` body for the same entry
+- [ ] No new column or table: `app/models/` is unchanged, and nothing folded is written to the database
+
+The #5 rules still hold
+
+- [ ] Leading and trailing whitespace is ignored and inner spaces count: `%20Aepfel%20` finds `Äpfel`, and `strasse` doesn't find an entry `Stra sse`
+- [ ] `?search=`, `?search=%20%20` and a tab-only value still return every entry
+- [ ] `%` and `_` still match literally (`?search=%25` returns only `100%`, `?search=_` returns only `a_b`), and a backslash or single quote doesn't cause an error
+- [ ] Incomplete entries are found by their folded term: an entry `die Straße` with no meaning is found by `strasse`. An entry whose meaning is null doesn't cause an error
+- [ ] `explanation`, `example_sentence` and `example_translation` still aren't searched: `strasse` doesn't find an entry whose only `Straße` is in its example sentence
+- [ ] Results are still newest first by `created_at`, then `id`. With `Äpfel` created before `Aepfel`, `aepfel` returns `Aepfel` first and `Äpfel` second
+- [ ] A value that matches nothing after folding, such as `xyz`, returns 200 and `[]`
+
+Supersession, tests and docs
+
+- [ ] The #5 tests that assert `strasse` doesn't find `die Straße` and `ß` doesn't find `Wasser` are replaced by the tests above (not left failing or skipped). The `test_entries.py` search tests that don't involve these four letters are unchanged and pass
+- [ ] The `openapi.yaml` description of the `search` parameter says that `ä`/`ae`, `ö`/`oe`, `ü`/`ue` and `ß`/`ss` are treated as equal in both directions, with `Aepfel` finds `Äpfel` and `strasse` finds `Straße` as examples. Only that description text changes
+- [ ] The search line in `backend/README.md` no longer says `ß` isn't treated as `ss`, and describes the folding instead
+- [ ] `uv run pytest` passes from `backend/`, including all existing tests
+- [ ] The issue comment includes the `_docs/testing-guidelines.md` §13 checklist and the §8.2 Unicode and search wildcard edge cases marked as tested
+
+## Out of scope
+
+- The frontend mock search in `frontend/src/services/mock.ts`. It keeps its current behaviour and is replaced by the backend in #10, which then gets this matching for free
+- Keeping search results stable while typing, moved to #15
+- Treating composed and decomposed Unicode as equal (`A` + U+0308 and `Ä`). Not planned (user decision, 2026-11-08). So a term saved with a decomposed `ä` isn't found by `aepfel`; that's accepted
+- Folding other accents, for example `cafe` finding `Café` or `e` finding `é`. Not requested; only the four German replacements are in this decision. No follow-up filed
+- Ranking exact spellings above folded matches. Results keep the #5 newest-first order
+- Searching in SQL or adding a folded search column (decision D2, #19)
+- Changing what is saved: the term and meaning are never rewritten to either spelling (spec §6.1)
+
+## Constraints
+
+- Stay inside `backend/`: the search code in `app/api/entries.py` (or a small helper module in `app/services/` that it calls), tests in `tests/test_entries.py` (and a unit test file for the folding function if it lives in `app/services/`), `README.md`, plus the `search` parameter description in `openapi.yaml`. Don't change `app/models/`, `app/schemas/`, `app/clock.py` or the scheduling service
+- Keep filtering in Python, so it works the same on SQLite and PostgreSQL (#19). Don't use SQL `LOWER()`, `LIKE`, `ILIKE`, collations or database extensions
+- Use `str.lower()` followed by the four replacements. Don't use `str.casefold()`, `unicodedata` normalization or a transliteration library, which change more than the four letters this issue covers
+- Apply the same fold to the search value, `term` and `meaning`, so both directions work with one rule
+- Don't change the response, the status codes or the order of results
+- Tests follow `_docs/testing-guidelines.md`: real temporary SQLite database through the `client`, `clock` and `make_entry` fixtures, assert status code and body, behaviour-describing names, German test data
+- Don't add dependencies
+
 ## 5. GitHub Issues
 
 Done on 2026-11-08: the backlog and decisions D1–D5 were approved, and issues #1–#15 were filed in priority order, P0 first. Each issue is labeled with its priority and area.
@@ -1091,5 +1184,7 @@ Not filed yet:
 
 - T04 (CI) and T14 (Playwright), deferred by the owner for now
 - F1–F3, follow-ups outside the MVP
+
+Filed later: #23 (T20) on 2026-11-08, a follow-up from #5 approved by the owner.
 
 Groomed by the PM so far: #1 (T02). Once an issue is groomed, the issue is the source of truth; its section here is kept in sync.
