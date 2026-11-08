@@ -795,31 +795,117 @@ Tests, docs and the round trip
 
 ## Goal
 
-`PUT /entries/{id}` and `DELETE /entries/{id}` behave as `openapi.yaml` specifies.
+`PUT /api/entries/{id}` and `DELETE /api/entries/{id}` behave as `openapi.yaml` specifies, in `app/api/entries.py` next to #5's endpoints. An edit replaces the editable fields, sets `updated_at` from the clock and changes the schedule only through `schedule_after_edit` from #4. A delete removes the entry and, through the database cascade, all of its review events, and an API test proves it (spec §6.3, §8.2).
 
 ## Acceptance criteria
 
-- [ ] A `PUT` containing the entire loaded entry, including `id` and scheduling fields, returns 200 without applying those fields
-- [ ] An omitted optional field becomes null
-- [ ] Adding a meaning schedules the first review for one day later
-- [ ] Clearing a meaning clears the schedule and removes the entry from the queue
-- [ ] Re-adding a meaning restarts at a 1-day interval and count 0
-- [ ] Editing only `explanation` leaves the schedule unchanged
-- [ ] `updated_at` changes and `created_at` does not
-- [ ] A blank `term` returns 422 and changes nothing
-- [ ] Updating or deleting an unknown ID returns 404
-- [ ] Delete returns 204 with no body, and deleting the same ID again returns 404
-- [ ] After a delete, the entry's review events are gone from `GET /review-events`
+Update: replacing the fields (`PUT /api/entries/{id}`)
+
+- [ ] A `PUT` with a valid `EntryInput` body returns 200 with all 11 `VocabularyEntry` fields, and the stored entry has the new `term`, `meaning`, `explanation`, `example_sentence` and `example_translation`
+- [ ] It is a full replacement, as `openapi.yaml` says: an optional field that is omitted, or sent as `null`, becomes null. Updating an entry that has an explanation and both example fields with only `{"term": …, "meaning": …}` returns those three as null
+- [ ] Omitting `meaning` on a complete entry makes it incomplete and clears its schedule, like a blank meaning (see Scheduling)
+- [ ] `term`, and any meaning or detail with content, are stored exactly as sent: `"  der Weg "` and `" apples "` come back unchanged, spaces included, and so does the umlaut example `gemütlich` / `Das Café ist sehr gemütlich.`
+- [ ] A `meaning` of `""`, `"   "`, a tab `"\t"` or a non-breaking space (U+00A0) is returned as null. Empty or whitespace-only `explanation`, `example_sentence` and `example_translation` are returned as null
+- [ ] The term `<img src=x onerror=alert(1)>` is stored and returned literally by the `PUT` response and by a following `GET` (testing guidelines §10)
+- [ ] `id` and `created_at` are unchanged after any `PUT`
+- [ ] `updated_at` equals the clock's time at the `PUT`, exactly: create at `2026-01-10T12:00:00Z`, `clock.advance(hours=2)`, update, and `updated_at` is `2026-01-10T14:00:00Z` while `created_at` stays `2026-01-10T12:00:00Z`. A `PUT` that sends the same values again still moves `updated_at` to the current clock time
+- [ ] The `PUT` response body equals the body of a following `GET /api/entries/{id}` and the matching item in `GET /api/entries`
+- [ ] Updating one entry changes no other entry: with three entries stored, the other two are identical before and after
+- [ ] The list order doesn't change when an entry is updated, because it is ordered by `created_at`: create A, advance the clock, create B (list is B, A), update A, and the list is still B, A
+- [ ] Search sees the new text: after changing a meaning from `apples` to `pears`, `?search=pears` finds the entry and `?search=apples` doesn't
+
+Update: fields the server owns (the edit form's body)
+
+- [ ] The edit form sends back the whole entry it loaded. A test takes the JSON of `GET /api/entries/{id}`, changes `meaning`, sends it as the `PUT` body, and gets 200 with the new meaning
+- [ ] Client-sent `id: "999"`, `created_at` and `updated_at` of `2000-01-01T00:00:00Z`, `interval_days: 30`, `next_review_at: "2000-01-02T00:00:00Z"`, `consecutive_remembered: 5` and an unknown `favourite: true` are ignored, also when the body has a meaning. Two cases:
+  - Blank to non-blank meaning with those fields: the response has the server's `id`, the original `created_at`, `updated_at` = clock now, `interval_days` 1, `consecutive_remembered` 0 and `next_review_at` = clock now + 24 hours
+  - Non-blank to a different non-blank meaning with those fields: the stored schedule is returned unchanged, not the client's values
+- [ ] Ignored fields aren't type-checked either: `interval_days: "abc"` or `consecutive_remembered: -1` in the body still returns 200
+- [ ] The entry in the path is the one updated. A body with `id: "2"` sent to `/api/entries/1` changes entry 1 and leaves entry 2 unchanged, and no entry `999` is created by a body `id` of `999`
+
+Update: scheduling (spec §6.1, §6.2, the table under `PUT /entries/{id}` in `openapi.yaml`)
+
+- [ ] Blank to non-blank: an entry created without a meaning, updated one hour later (`clock.advance(hours=1)`) with `meaning: "longing"`, returns `interval_days` 1, `consecutive_remembered` 0 and `next_review_at` exactly the `PUT`'s clock time plus 24 hours (not `created_at` plus 24 hours). `next_review_at` minus `updated_at` is exactly one day, because "now" is read once per request
+- [ ] Non-blank to blank: a complete entry updated with `meaning` null, `""`, `"   "`, `"\t"` or U+00A0 (one parametrized case each) returns `interval_days` null, `consecutive_remembered` 0 and `next_review_at` null. With a null `next_review_at` and a null meaning it can't be due (`is_due` is false), so #7's queue won't show it
+- [ ] Non-blank to a different non-blank (`"apples"` to `"pears"`, and `"apples"` to `" apples "`): the schedule is returned unchanged. Tested on an entry whose schedule was first set through `db` to `interval_days` 30, `consecutive_remembered` 4 and an overdue `next_review_at`: all three come back exactly as stored
+- [ ] Editing only `term`, `explanation`, `example_sentence` or `example_translation` of a complete entry leaves `interval_days`, `consecutive_remembered` and `next_review_at` unchanged (spec §6.2)
+- [ ] Blank to blank (no meaning, then `meaning: "   "`): the entry stays unscheduled (null, 0, null)
+- [ ] Clear, then re-add: a complete entry with interval 30 and count 4 (set through `db`) has its meaning cleared (null, 0, null), the clock moves forward 3 days, the meaning is added again, and the result is 1, 0 and the second `PUT`'s time plus 24 hours
+- [ ] The schedule comes from `schedule_after_edit(old_meaning, new_meaning, current, now)` in `app/services/scheduling.py`, called with the stored meaning, the new meaning from `EntryInput`, the stored schedule and the clock's `now`. The endpoint doesn't compute intervals or dates itself, and doesn't validate, clamp or normalise the stored schedule: whatever the service returns is stored
+- [ ] Invariant after every `PUT` in these tests: `meaning` is null exactly when `next_review_at` and `interval_days` are null. A shared assertion helper checks this in each scheduling test
+- [ ] Stored data the API can't produce: a complete entry stored through `db` with no schedule (`interval_days` null, `next_review_at` null, count 0, as data from before the scheduling rules would be) keeps that null schedule on a non-blank to non-blank `PUT`, because the contract says "Unchanged". A test pins this, so changing it is a deliberate decision. Clearing the meaning and adding it again gives it a normal schedule (1, 0, now + 1 day), and a test shows that too
+- [ ] The new values and the new schedule are saved in one commit. The endpoint calls `schedule_after_edit` before it changes the stored entry, so if the service raises `ValueError` (for example on a stored `interval_days` of 0 in a database file from before #21), nothing is saved. Checked by reading the code. No test is needed: #21's `CHECK` constraints will make that data impossible to insert, so such a test would break when #21 lands
+- [ ] Review events are kept on update: an entry with two review events (inserted through `db`) still has both after a `PUT` that changes the meaning, and after one that clears it. Only a delete removes them (spec §6.3)
+
+Update: validation and errors
+
+- [ ] A missing `term`, `null`, `""`, `"   "` and `" "` each return 422 with a `detail` item whose `loc` is `["body", "term"]`
+- [ ] A `term` or `meaning` that isn't a string (`123`, `true`, `["a"]`) returns 422 naming that field
+- [ ] A missing body, a body that isn't valid JSON and a JSON array instead of an object each return 422, not 500
+- [ ] Length limits, one parametrized case per field (`term` 100, `meaning` 250, `explanation` 1000, `example_sentence` 250, `example_translation` 250): a value of exactly the limit returns 200 and is stored unchanged, and one character more returns 422 with a `detail` item whose `loc` is `["body", "<field>"]` and whose `type` is `string_too_long`
+- [ ] Over the limit with non-ASCII characters: a term of 100 × `ä` returns 200, and 101 × `ä` returns 422 with `type` `string_too_long`
+- [ ] After any 422, `GET /api/entries/{id}` returns the entry exactly as before the `PUT`, `updated_at` and schedule included
+- [ ] An unknown ID such as `999`, with a valid body, returns 404 with the body `{"detail": "Entry not found"}`, and `GET /api/entries` shows that no entry was created (`PUT` never creates)
+- [ ] The non-canonical IDs from #5's `test_non_canonical_id_returns_404` (`abc`, `0`, `-1`, `1.0`, `01`, `+1`, `1_0`, `%201`, `١`, `99999999999999999999`, and the rest of that list) return the same 404 for `PUT` with a valid body, never 422 or 500, with entry `1` stored and unchanged afterwards. Reuse that parameter list rather than copying it
+- [ ] An invalid body sent to an unknown ID returns 422, not 404, because FastAPI validates the body before the endpoint runs. A test pins this order
+- [ ] `PUT` on an entry that was deleted returns 404
+
+Delete (`DELETE /api/entries/{id}`)
+
+- [ ] Deleting an entry returns 204 with an empty body (`response.content == b""`)
+- [ ] Afterwards `GET /api/entries/{id}` returns 404 and `GET /api/entries` no longer lists it. The other entries are still listed, unchanged and in the same order
+- [ ] Deleting the same ID a second time returns 404 with `{"detail": "Entry not found"}`
+- [ ] An unknown ID such as `999` and the non-canonical IDs from #5's list return 404 with `{"detail": "Entry not found"}`, never 422 or 500, and entry `1` is still stored afterwards
+- [ ] The ID of a deleted entry isn't reused: create 1 and 2, delete 2, create again, and the new entry's ID is `"3"`
+- [ ] Cascade to review events, proven through the API on the real database: entries A and B each have review events inserted directly through `db` (`ReviewEvent` rows, because review submission is #7), at least two for A. After `DELETE` of A returns 204, a new session from `session_factory` finds no `review_events` row with A's ID and all of B's events unchanged
+- [ ] Deleting an entry without review events works the same (204, then 404 on `GET`)
+
+Generated schema
+
+- [ ] The routes have the `operationId`s from `openapi.yaml`: `updateEntry` and `deleteEntry`
+- [ ] In `/openapi.json`, `PUT` and `DELETE` on `/api/entries/{id}` declare `id` as a path parameter with `type: string`, as #5's test checks for `GET`
+- [ ] The `DELETE` response is declared as 204 with no response body
+
+Create: gaps from #5's QA (cheap, same file, so included here)
+
+- [ ] On `POST`, a body with `meaning: "cosy"` plus client-sent `interval_days: 30`, `next_review_at: "2000-01-02T00:00:00Z"`, `consecutive_remembered: 5`, `created_at` and `id: "999"` returns 201 with `interval_days` 1, `consecutive_remembered` 0, `next_review_at` = clock now + 24 hours, `created_at` = clock now and the server's ID
+- [ ] On `POST`, the term `<img src=x onerror=alert(1)>` is stored and returned literally by the response, `GET` and `?search=%3Cimg`
+- [ ] On `POST`, a term of 101 × `ä` returns 422 with `type` `string_too_long`
+- [ ] On `POST`, a tab-only `meaning` (`"\t"`) is returned as null and the entry is unscheduled
+
+Tests and docs
+
+- [ ] The tests are in `backend/tests/test_entries.py`, in new `Update` and `Delete` sections, and use the `client`, `clock`, `make_entry`, `db` and `session_factory` fixtures. Every test runs on its own temporary database, and the development-database guard in `tests/conftest.py` still passes
+- [ ] Each test asserts the status code and the response body, including follow-up `GET`s (testing guidelines §3 and §8.3)
+- [ ] `uv run pytest` passes from `backend/`, including all existing tests from #2, #3, #4, #5 and #19
+- [ ] `backend/README.md` Layout lists `PUT` and `DELETE` for `entries.py` and describes `test_entries.py` as covering update and delete too. "Data model notes" says that `PUT` replaces every editable field (omitted optional fields become null), ignores server-owned fields, and changes the schedule only through `schedule_after_edit`, without repairing stored values. It also says the cascade is tested through the API (spec §6.3: "documented in the implementation")
+- [ ] The issue comment includes the `_docs/testing-guidelines.md` §13 checklist, the §8.2 edge cases marked as tested or not applicable, and the §8.1 row "Delete cascades to review events" marked as covered by an API test on a real database
 
 ## Out of scope
 
-- Partial updates with `PATCH`, which the frontend does not use
+- `PATCH` and partial updates. The frontend sends the whole entry, and the contract has only `PUT`. Not planned
+- The review queue (`GET /review-queue`), review submission and `GET /review-events`, moved to #7. This task inserts review events through `db` and checks "not in the queue" as a null `next_review_at`. #7 then shows the same thing through its endpoints
+- Dashboard counts after a delete ("Reviews of a deleted entry no longer count"), moved to #8. The cascade proven here is what makes that true
+- Rejecting zero or negative intervals and negative counts in the contract, schemas and database, moved to #21. This task stores only what `schedule_after_edit` returns. A stored negative `consecutive_remembered` would make the response fail validation (500), which #21's `CHECK` prevents
+- Validating, normalising or repairing stored schedule values: an interval outside 1/3/7/14/30, or a complete entry with no schedule. The API never writes such values, and the database starts empty (decision D4). Not planned for the MVP. Revisit when real data is migrated (F2, Alembic), as part of that migration
+- Warning when an edit makes a term the same as another entry's. Duplicates are allowed (spec §6.1). The non-blocking reminder is F4 in `_docs/tasks.md`, which covers capture only. Follow-up to be filed with F4: decide whether it also covers edits
+- Concurrency checks such as `ETag` and `If-Match`, or a "last write wins" warning. The app is single-user (spec §4). Not planned
+- Undo and soft delete. Review history isn't kept after a delete (spec §6.3). Not planned
+- The frontend edit form, delete confirmation and their HTTP calls, moved to #9 (HTTP client) and #10 (switch to the backend)
+- Comparing the whole generated schema with `openapi.yaml`, moved to #12. Note for #12: FastAPI adds a 422 response to `DELETE /entries/{id}` because it has a path parameter, but the endpoint never returns 422 there
+- The length-limit and blank-to-null rules themselves, which #3 defines in `app/schemas/entry.py` and tests in `tests/test_schemas.py`. This task only checks that `PUT` applies them
 
 ## Constraints
 
-- Stay inside `backend/`
-- Use the service from T06
-- Do not configure the input model to forbid extra fields
+- Stay inside `backend/`: `app/api/entries.py`, `tests/test_entries.py` and `README.md`. Don't change `openapi.yaml`, `app/models/`, `app/schemas/`, `app/services/scheduling.py`, `app/clock.py` or `tests/conftest.py`. None of the criteria need a change there. If one of them looks wrong, say so in the issue comment instead
+- Use the #3 schemas as they are: `EntryInput` for the `PUT` body and `VocabularyEntry` as the response model. Don't return ORM objects directly (spec §9), and don't configure `EntryInput` to forbid extra fields
+- Use `schedule_after_edit` and `Schedule` from #4, with the `now` from the `get_now` dependency. Read "now" once per request, so `updated_at` and `next_review_at` come from the same instant. Don't change `created_at`
+- Reuse #5's helpers in `app/api/entries.py`: `_parse_id` for the canonical-ID rule, `NOT_FOUND` for the 404 detail, and `_to_response`. Keep the path parameter a string (`id: str`). Return 404 with `HTTPException(status_code=404, detail="Entry not found")`, and use FastAPI's default 422 handler unchanged
+- Delete with the ORM (`db.delete(entry)` then commit) or a SQL `DELETE`. Either relies on the model's `ON DELETE CASCADE` and the `PRAGMA foreign_keys=ON` listener. Don't delete review events by hand in the endpoint, so the test proves the database cascade
+- Return 204 with no body from `DELETE`, for example `status_code=204` with `response_class=Response` and no response model
+- Get the session through `get_db` from `app/database.py`
+- Tests follow `_docs/testing-guidelines.md`: a real temporary SQLite database, no mocking of the database or the scheduling service, no time-freezing library and no patching of `datetime`. Insert review events and set stored schedules through the `db` fixture with the models, and read results back through a new session from `session_factory`. Names describe the behaviour, for example `test_deleting_an_entry_deletes_its_review_events`. Use German test data with umlauts and ß
+- Don't add dependencies
 
 ### T09: Review queue, submission, and events ([#7](https://github.com/tingxuanwu/vocab-kasten/issues/7))
 
