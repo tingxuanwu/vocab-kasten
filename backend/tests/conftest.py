@@ -4,8 +4,10 @@ import tempfile
 from pathlib import Path
 
 # Safety net, set before anything imports app.main: the module-level `app` must never
-# point at the development database while tests run.
-os.environ["VOCABKASTEN_DATABASE_PATH"] = str(Path(tempfile.mkdtemp()) / "import-guard.db")
+# point at the development database while tests run. The replaced variable is removed, since
+# startup rejects it, so a developer who still has it set can run the tests.
+os.environ["VOCABKASTEN_DATABASE_URL"] = f"sqlite:///{Path(tempfile.mkdtemp()) / 'import-guard.db'}"
+os.environ.pop("VOCABKASTEN_DATABASE_PATH", None)
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -41,9 +43,19 @@ def development_database_is_untouched():
     )
 
 
+def sqlite_url(path: Path) -> str:
+    return f"sqlite:///{path}"
+
+
 @pytest.fixture
-def settings(tmp_path: Path) -> Settings:
-    return Settings(database_path=tmp_path / "test.db", cors_origins=[ALLOWED_ORIGIN])
+def database_path(tmp_path: Path) -> Path:
+    """The test's temporary SQLite file, for tests that open it directly with sqlite3."""
+    return tmp_path / "test.db"
+
+
+@pytest.fixture
+def settings(database_path: Path) -> Settings:
+    return Settings(database_url=sqlite_url(database_path), cors_origins=[ALLOWED_ORIGIN])
 
 
 @pytest.fixture
@@ -56,8 +68,8 @@ def client(settings: Settings):
 @pytest.fixture
 def session_factory(settings: Settings):
     """Sessions on the test's temporary database, with the tables created as on app startup."""
-    engine = make_engine(settings.database_path)
-    init_db(engine, settings.database_path)
+    engine = make_engine(settings.database_url)
+    init_db(engine)
     yield make_session_factory(engine)
     engine.dispose()
 

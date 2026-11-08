@@ -1,4 +1,4 @@
-from app.config import DEFAULT_DATABASE_PATH
+from app.config import DEFAULT_DATABASE_URL
 
 
 def test_generated_openapi_schema_is_served(client):
@@ -26,4 +26,4 @@ def test_unknown_api_route_returns_json_404(client):
 def test_module_level_app_does_not_use_the_development_database_during_tests():
     from app.main import app
 
-    assert app.state.settings.database_path != DEFAULT_DATABASE_PATH
+    assert app.state.settings.database_url != DEFAULT_DATABASE_URL
