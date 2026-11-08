@@ -21,10 +21,22 @@ export const Route = createFileRoute("/review")({
   component: ReviewPage,
 });
 
+// Each visit to the page is one review session with its own queue snapshot.
+let sessionCount = 0;
+
 function ReviewPage() {
   const qc = useQueryClient();
-  // Snapshot the queue once per session so cards don't reshuffle as they're answered.
-  const q = useQuery({ queryKey: queryKeys.queue, queryFn: () => services.getReviewQueue(), staleTime: Infinity });
+  // Snapshot the queue once per session so cards don't reshuffle as they're answered:
+  // staleTime: Infinity stops refetches (e.g. on window focus) mid-session. Keying the
+  // query by session and dropping it on leave (gcTime: 0) makes every visit load the
+  // current queue, and never briefly show an earlier session's cards.
+  const [session] = useState(() => ++sessionCount);
+  const q = useQuery({
+    queryKey: [...queryKeys.queue, session],
+    queryFn: () => services.getReviewQueue(),
+    staleTime: Infinity,
+    gcTime: 0,
+  });
   const [index, setIndex] = useState(0);
   const [revealed, setRevealed] = useState(false);
   const [showExample, setShowExample] = useState(false);
