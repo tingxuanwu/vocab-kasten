@@ -12,7 +12,10 @@ import { Route as ReviewRoute } from "@/routes/review";
 
 vi.mock("@tanstack/react-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@tanstack/react-router")>();
-  return { ...actual, Link: ({ children }: { children: React.ReactNode }) => <span>{children}</span> };
+  return {
+    ...actual,
+    Link: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
+  };
 });
 
 const ReviewPage = ReviewRoute.options.component as ComponentType;
@@ -27,11 +30,22 @@ beforeEach(() => {
   vi.spyOn(services, "listEntries").mockImplementation(svc.listEntries);
   vi.spyOn(services, "submitReview").mockImplementation(svc.submitReview);
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
-const mount = () => render(<QueryClientProvider client={client}><ReviewPage /></QueryClientProvider>);
+const mount = () =>
+  render(
+    <QueryClientProvider client={client}>
+      <ReviewPage />
+    </QueryClientProvider>,
+  );
 // Leave the page and come back, with no time passing in between.
-const revisit = () => { cleanup(); mount(); };
+const revisit = () => {
+  cleanup();
+  mount();
+};
 const answer = async (result: "Again" | "Remembered") => {
   fireEvent.click(await screen.findByRole("button", { name: "Reveal answer" }));
   fireEvent.click(screen.getByRole("button", { name: result }));
@@ -112,7 +126,10 @@ describe("review queue within a session", () => {
     mount();
     await answer("Remembered");
     await screen.findByText("Card 2 of 3");
-    act(() => { focusManager.setFocused(false); focusManager.setFocused(true); });
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
     await new Promise((r) => setTimeout(r, 0));
     expect(screen.getByText("Card 2 of 3")).toBeInTheDocument();
     expect(term()).toBe("gemütlich");
@@ -133,7 +150,9 @@ describe("review queue within a session", () => {
     vi.mocked(services.submitReview).mockRejectedValueOnce(new Error("offline"));
     mount();
     await answer("Remembered");
-    await waitFor(() => expect(error).toHaveBeenCalledWith("Couldn't record that review. Please try again."));
+    await waitFor(() =>
+      expect(error).toHaveBeenCalledWith("Couldn't record that review. Please try again."),
+    );
     expect(screen.getByText("Card 1 of 3")).toBeInTheDocument();
     expect(term()).toBe("die Sehnsucht");
   });
