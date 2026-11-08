@@ -295,7 +295,6 @@ Relationships and cascade
 Text
 
 - [ ] `Äpfel`, `die Straße`, `Feierabend machen` and a term with surrounding spaces such as `"  der Weg "` read back from the database exactly as written
-- [ ] A 10,000-character term and meaning save and read back unchanged. There are no length limits in the MVP (see Out of scope)
 
 `EntryInput` schema
 
@@ -305,6 +304,28 @@ Text
 - [ ] `term` is kept exactly as submitted: `"  der Weg "` stays `"  der Weg "`
 - [ ] Each optional field (`meaning`, `explanation`, `example_sentence`, `example_translation`) becomes null when it is missing, `null`, `""` or whitespace-only. A value with text keeps its surrounding spaces: `" apples "` stays `" apples "`
 - [ ] Unknown fields are ignored rather than rejected. The body the edit form sends (the whole loaded entry, including `id`, `created_at`, `updated_at`, `next_review_at`, `interval_days`, `consecutive_remembered` and an unknown key like `foo`) is valid, and none of those values appear in the parsed result
+
+`EntryInput` length limits (decided by the user)
+
+| Field | Maximum characters |
+| --- | --- |
+| `term` | 100 |
+| `meaning` | 250 |
+| `explanation` | 1000 |
+| `example_sentence` | 250 |
+| `example_translation` | 250 |
+
+A limit counts the characters of the value **exactly as submitted, before any trimming or blank-to-null conversion**. Characters are Unicode code points (Python `len()`), not bytes or UTF-16 units, and the text isn't normalised first.
+
+- [ ] For each of the five fields, a value of exactly the maximum length is accepted, and after saving it reads back from the database unchanged
+- [ ] For each of the five fields, a value one character over the maximum is rejected with a Pydantic `ValidationError` that names that field
+- [ ] Limits count characters, not bytes: a term of 100 `ä` (200 bytes in UTF-8) is accepted, and a term of 50 `ß` followed by 51 `Ä` (101 characters) is rejected. A term of 100 emoji such as `😀` (one code point each, two UTF-16 units) is accepted
+- [ ] Surrounding spaces count towards the limit: `" "` followed by 100 letters (101 characters) is rejected as a `term`, even though it has only 100 characters after trimming
+- [ ] A whitespace-only optional field **over** its limit, such as a `meaning` of 251 spaces, is rejected with a `ValidationError`. It does not become null, because the limit is checked on the raw value before blank-to-null conversion. A whitespace-only value within the limit still becomes null as before
+- [ ] `null` and missing optional fields are never affected by the limits
+- [ ] A `PUT` body from the edit form, which also contains read-only fields such as `id` and `next_review_at`, is checked only on the five editable fields. Unknown fields have no length limit, because they are ignored
+- [ ] The `EntryInput` component in `openapi.yaml` gives each of the five properties a `maxLength` with the values in the table above, and the `EntryInput` description says that limits are counted on the submitted value before trimming
+- [ ] `EntryInput.model_json_schema()` has the same `maxLength` on each of the five fields
 
 `ReviewInput` schema
 
@@ -340,13 +361,14 @@ Tests and docs
 - Mapping a `ValidationError` to an HTTP 422 response and a missing entry to 404, moved to #5 to #8. FastAPI's defaults produce the `Error` and `HTTPValidationError` shapes in `openapi.yaml`, so there are no Pydantic classes for them
 - A controllable `clock` fixture (`_docs/testing-guidelines.md` §6), moved to #4 and #5, which are the first tasks that need "now"
 - The contract test of the whole generated schema against `openapi.yaml`, moved to #12
-- Length limits on `term` and the other text fields. The spec, the frontend and `openapi.yaml` don't set any. This answers the open question in `_docs/testing-guidelines.md` §8.2. Add a follow-up issue if limits become necessary (follow-up to be filed if the user wants one)
+- Enforcing the length limits in the frontend's capture field and edit form, and showing a backend 422 for an over-limit value, moved to #10
 - Alembic migrations, moved to F2 ([follow-up](https://github.com/tingxuanwu/vocab-kasten/blob/main/_docs/tasks.md#follow-ups-not-mvp): adopt Alembic migrations). Tables are created with `create_all` (decision D2)
 - Seed or demo data. The database starts empty (D4)
 
 ## Constraints
 
-- Stay inside `backend/`
+- Stay inside `backend/`. The one exception is `openapi.yaml`, where only the `EntryInput` component may change: add the five `maxLength` values and the sentence about how they are counted
+- The length limits are defined once in `app/schemas/` and checked on the raw value. If blank optional fields are turned into null in a `mode="before"` validator, that validator must check the limit first, or the limit must run before it. Otherwise an over-limit whitespace-only value would become null instead of being rejected
 - Layout:
   - `app/models/` holds the SQLAlchemy models, built on the existing `Base` in `app/database.py`
   - `app/schemas/` holds the Pydantic schemas
@@ -610,6 +632,18 @@ With the frontend and backend both running:
 - [ ] With the backend stopped, each page shows its existing error message rather than crashing
 - [ ] All existing Vitest tests pass
 
+Text length limits (the same limits as #3: `term` 100, `meaning` 250, `explanation` 1000, `example_sentence` 250, `example_translation` 250 characters)
+
+The frontend enforces them with a **visible inline error before submit, not the HTML `maxLength` attribute**. `maxLength` silently cuts off pasted text, and spec §6.1 says the learner's text must not be rewritten.
+
+- [ ] Typing or pasting text longer than a field's limit into the quick-capture field or any edit-form field keeps all of the text in the field. Nothing is cut off
+- [ ] Submitting with an over-limit field shows an inline error under that field, in the same style as the existing "can't be empty" error, naming the limit, for example "Keep this under 100 characters". No request is sent to the backend, and the typed text stays in the form
+- [ ] A value of exactly the limit submits and saves. Once the text is shortened to the limit, the error goes away on the next submit
+- [ ] Several over-limit fields in the edit form each show their own error
+- [ ] The frontend counts the same way as the backend: Unicode code points of the raw value, before trimming. A term of 100 `😀` is accepted, even though JavaScript's `"😀".length` is 2, and `" "` followed by 100 letters is rejected. A whitespace-only optional field over its limit is rejected, as in #3
+- [ ] If the backend still returns a 422 for a save, for example because the limits drift apart, the page shows a visible error message, keeps the typed text, and stays on the same page: the edit form doesn't navigate to `/vocabulary`, and the capture field isn't cleared. There's no uncaught error in the browser console. A Vitest component test covers this for both the capture field and the edit form, with the service rejecting with `ValidationError` (`mockRejectedValueOnce`, see `_docs/testing-guidelines.md` §7)
+- [ ] Vitest tests cover the inline limit errors for the capture field and the edit form, including the exact-limit, one-over and emoji cases
+
 ## Out of scope
 
 - Importing browser data, moved to F3
@@ -621,6 +655,9 @@ With the frontend and backend both running:
 - Keep `mock.ts` and `scheduler.ts` for frontend tests; UI code may keep using `isComplete` for display only
 - Keep `ssr: false` on data routes
 - Preserve the approved UI (spec §7, §15)
+- Define the five limits once in `frontend/src/services/` (for example next to `EntryInput` in `types.ts`) and use them in both forms. They must match `maxLength` in `openapi.yaml`'s `EntryInput`
+- Count characters with code points (`[...value].length` or `Array.from(value).length`), not `value.length`
+- The length errors appear only when a limit is exceeded and reuse the existing error styling, so the approved UI doesn't change otherwise. A character counter isn't required
 
 ### T14: Playwright end-to-end tests (deferred, no issue yet)
 
