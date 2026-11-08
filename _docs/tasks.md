@@ -268,30 +268,100 @@ Every push and pull request automatically runs the frontend and backend checks.
 
 ## Goal
 
-Entries and review events can be stored in SQLite with enforced relationships, and API schemas match `openapi.yaml`.
+The backend has SQLAlchemy models for vocabulary entries and review events, stored in SQLite with enforced foreign keys and cascade deletes, and Pydantic schemas that read and write the shapes in `openapi.yaml`. #5 to #8 can then build endpoints on them without changing either.
 
 ## Acceptance criteria
 
-- [ ] Starting the app on an empty database creates both tables
-- [ ] Restarting the app keeps existing data
-- [ ] Inserting a review event for a nonexistent entry fails
-- [ ] Deleting an entry removes its review events, at the database level
-- [ ] `EntryInput` ignores unknown fields rather than rejecting them
-- [ ] Entry IDs serialize as JSON strings
-- [ ] Timestamps serialize with timezone information, including after being read back from SQLite, which drops it
+Tables and startup
+
+- [ ] Starting the app on a new database file creates exactly two tables, `vocabulary_entries` and `review_events`. Check this with `uv run uvicorn app.main:app` and a fresh `VOCABKASTEN_DATABASE_PATH` as well as in a test, so table creation doesn't depend on a test happening to import the models
+- [ ] A database file created by the #2 skeleton, which has no tables yet, gets both tables on the next start
+- [ ] An entry saved before a restart is still there after a second `create_app` on the same file
+- [ ] The `vocabulary_entries` columns are those in spec §8.1 and the `VocabularyEntry` schema in `openapi.yaml`: `id`, `term`, `meaning`, `explanation`, `example_sentence`, `example_translation`, `created_at`, `updated_at`, `next_review_at`, `interval_days` and `consecutive_remembered`
+- [ ] The `review_events` columns are those in spec §8.2: `id`, `vocabulary_entry_id`, `reviewed_at`, `result`, `previous_interval_days` and `next_interval_days`
+- [ ] Saving an entry without `term`, `created_at` or `updated_at` fails with an integrity error. The model does not fill in timestamps with the real clock, so #5 to #8 can control time in tests
+- [ ] A new entry saved without `consecutive_remembered` stores 0. `meaning`, the other optional text fields, `next_review_at` and `interval_days` can be null
+- [ ] Saving a review event with a null `vocabulary_entry_id`, `reviewed_at`, `result` or `next_interval_days` fails. `previous_interval_days` can be null
+- [ ] Saving a review event with a `result` other than `again` or `remembered`, for example `maybe` or `Remembered`, fails at the database level, not only in Pydantic
+- [ ] Two entries get different IDs, and an ID is not reused after its entry is deleted: delete the newest entry, create another, and its ID is higher than the deleted one
+
+Relationships and cascade
+
+- [ ] Saving a review event for an entry ID that doesn't exist fails with an integrity error, and nothing is stored
+- [ ] Deleting an entry with raw SQL (`DELETE FROM vocabulary_entries WHERE id = …`) also deletes its review events. This proves the cascade is in the database (`ON DELETE CASCADE`), not only in the ORM
+- [ ] Deleting an entry through the ORM (`session.delete(entry)`) deletes its review events, both when the events were loaded into the session and when they weren't. It does not try to set `vocabulary_entry_id` to null
+- [ ] Deleting one entry leaves the review events of other entries untouched
+
+Text
+
+- [ ] `Äpfel`, `die Straße`, `Feierabend machen` and a term with surrounding spaces such as `"  der Weg "` read back from the database exactly as written
+- [ ] A 10,000-character term and meaning save and read back unchanged. There are no length limits in the MVP (see Out of scope)
+
+`EntryInput` schema
+
+- [ ] `{"term": "die Sehnsucht"}` is valid. The four optional fields come out as null
+- [ ] A missing `term`, `null`, `""`, and whitespace-only terms (`"   "`, `"\t\n"`, and a non-breaking space `" "`) are each rejected with a Pydantic `ValidationError` that names the `term` field
+- [ ] A non-string `term` or `meaning`, such as `123`, is rejected rather than converted to a string
+- [ ] `term` is kept exactly as submitted: `"  der Weg "` stays `"  der Weg "`
+- [ ] Each optional field (`meaning`, `explanation`, `example_sentence`, `example_translation`) becomes null when it is missing, `null`, `""` or whitespace-only. A value with text keeps its surrounding spaces: `" apples "` stays `" apples "`
+- [ ] Unknown fields are ignored rather than rejected. The body the edit form sends (the whole loaded entry, including `id`, `created_at`, `updated_at`, `next_review_at`, `interval_days`, `consecutive_remembered` and an unknown key like `foo`) is valid, and none of those values appear in the parsed result
+
+`ReviewInput` schema
+
+- [ ] `{"result": "again"}` and `{"result": "remembered"}` are valid
+- [ ] A missing `result`, `null`, `"Remembered"`, `"maybe"` and `""` are each rejected with a `ValidationError`
+
+Response schemas
+
+- [ ] `VocabularyEntry` and `ReviewEvent` can be built directly from the ORM objects (`model_validate(orm_object)`)
+- [ ] In JSON output (`model_dump(mode="json")`), `id` and `vocabulary_entry_id` are strings such as `"1"`, not numbers
+- [ ] All eleven `VocabularyEntry` fields and all six `ReviewEvent` fields are present in the JSON output, with null fields given as `null` rather than left out
+- [ ] Timestamps serialize as ISO 8601 with a UTC offset (`Z` or `+00:00`) after being read back from SQLite in a **new** session. A test that reads the object from the session that wrote it doesn't count, because the session factory uses `expire_on_commit=False` and would return the original Python value
+- [ ] A timezone-aware timestamp in another zone, such as 10:30 at `+01:00`, is stored and read back as the same instant in UTC (09:30 `Z`)
+- [ ] Saving a timestamp without timezone information raises an error instead of being guessed
+- [ ] `DashboardStats` accepts exactly seven `weekly_activity` items and rejects six or eight. `DailyActivity.date` serializes as `YYYY-MM-DD`
+- [ ] `consecutive_remembered`, `total_entries`, `reviewed_this_week` and `count` reject negative numbers
+
+Matching `openapi.yaml`
+
+- [ ] The Pydantic classes are named after the `openapi.yaml` components (`EntryInput`, `ReviewInput`, `ReviewResult`, `VocabularyEntry`, `ReviewEvent`, `DashboardStats` and `DailyActivity`), because FastAPI uses class names as component names and the contract test in #12 compares them
+- [ ] For each of those classes, the required fields and nullable fields in `model_json_schema()` match the component in `openapi.yaml`. A test checks this
+
+Tests and docs
+
+- [ ] `uv run pytest` passes from `backend/`, including all existing tests, and the development-database guard in `tests/conftest.py` still passes
+- [ ] The model tests use a real temporary SQLite database through a `db` fixture (a session) added to `tests/conftest.py` and built on the existing `settings` fixture. Schema tests don't need a database
+- [ ] `backend/README.md` lists `app/models/` and `app/schemas/` under Layout and no longer says they "arrive with #3"
 
 ## Out of scope
 
-- Endpoints, moved to T07 through T10
-- Alembic migrations, moved to F2
+- Endpoints and routers in `app/api/`, moved to #5 (create, get, list and search), #6 (update and delete), #7 (review queue, submission and events) and #8 (dashboard)
+- Scheduling rules: what `interval_days`, `consecutive_remembered` and `next_review_at` should be after a create, an edit or a review, and whether an entry is due. These move to #4. The models only store those values and the schemas only carry them
+- Mapping a `ValidationError` to an HTTP 422 response and a missing entry to 404, moved to #5 to #8. FastAPI's defaults produce the `Error` and `HTTPValidationError` shapes in `openapi.yaml`, so there are no Pydantic classes for them
+- A controllable `clock` fixture (`_docs/testing-guidelines.md` §6), moved to #4 and #5, which are the first tasks that need "now"
+- The contract test of the whole generated schema against `openapi.yaml`, moved to #12
+- Length limits on `term` and the other text fields. The spec, the frontend and `openapi.yaml` don't set any. This answers the open question in `_docs/testing-guidelines.md` §8.2. Add a follow-up issue if limits become necessary (follow-up to be filed if the user wants one)
+- Alembic migrations, moved to F2 ([follow-up](https://github.com/tingxuanwu/vocab-kasten/blob/main/_docs/tasks.md#follow-ups-not-mvp): adopt Alembic migrations). Tables are created with `create_all` (decision D2)
+- Seed or demo data. The database starts empty (D4)
 
 ## Constraints
 
 - Stay inside `backend/`
-- Use the field names in spec §8 and `openapi.yaml`
-- Store timestamps as UTC (spec §8.4)
-- Do not expose ORM objects directly from the API (spec §9)
-- Keep SQLite-specific code to a minimum (spec §10)
+- Layout:
+  - `app/models/` holds the SQLAlchemy models, built on the existing `Base` in `app/database.py`
+  - `app/schemas/` holds the Pydantic schemas
+  - The models must be imported before `init_db` calls `Base.metadata.create_all`, so starting the app always creates the tables
+  - ORM class names are up to you. Pydantic class names must match `openapi.yaml`
+  - Tests go in `backend/tests/` next to the existing ones, for example `tests/test_models.py` and `tests/test_schemas.py`
+- Use the field names in spec §8 and `openapi.yaml` unchanged
+- Use SQLAlchemy 2.0 typed mappings (`Mapped`, `mapped_column`) and Pydantic v2, both already in `pyproject.toml`. Don't add dependencies
+- Use an integer primary key and turn it into a string only in the schemas. Path and query IDs stay strings (#5)
+- Store timestamps as UTC (spec §8.4). SQLite drops timezone information, so convert at the column level, for example with a SQLAlchemy `TypeDecorator`, rather than in every endpoint
+- Keep SQLite-specific code to a minimum (spec §10). The `PRAGMA foreign_keys` listener from #2 stays as it is. Use portable column types and dialect options, for example a `sqlite_autoincrement` table option, rather than raw SQLite SQL
+- Don't expose ORM objects from the API (spec §9). The schemas are the only API shapes
+- Don't put scheduling or "is this entry complete" logic in the models or schemas (that's #4). The one exception is turning blank optional fields into null in `EntryInput`, which `openapi.yaml` defines
+- Don't change `app/config.py`, `app/main.py`, the CORS setup or the existing tests, except to import the models and to add the `db` fixture
+- Follow `_docs/testing-guidelines.md`: use a real temporary database and never mock it, use fixtures rather than a factory library, and name tests after the behaviour they check
 
 ### T06: Scheduling service ([#4](https://github.com/tingxuanwu/vocab-kasten/issues/4))
 
