@@ -50,7 +50,7 @@ The tasks below assume the recommended option. Changing a decision changes the t
 | # | Decision | Recommendation | Why | Affects |
 | --- | --- | --- | --- | --- |
 | D1 | Which frontend package manager? | npm | `README` documents it, `package-lock.json` exists, and `bun` is not installed here | T01, T04 |
-| D2 | Alembic migrations or `create_all` at startup? | `create_all`, documented | The spec allows either, and there is one local user and no schema history yet. Alembic is follow-up F2. | T03, T05 |
+| D2 | Alembic migrations or `create_all` at startup? | `create_all`, documented, with F2 done before anyone stores real data | The spec allows either. During the MVP the database holds no data worth keeping (D4), so a schema change is just a reset, while Alembic would need a migration for each change. `create_all` never alters existing tables, so once real words are stored, schema changes need F2. Switching later costs about an hour: set up Alembic, generate one baseline migration from the same models, and run `alembic stamp head` on existing databases. | T03, T05, F2 |
 | D3 | Which is the API source of truth? | `openapi.yaml`, enforced by a test against FastAPI's generated schema | The spec names the generated schema, but the frontend and backend need a contract to build against first | T11 |
 | D4 | Keep words saved in the browser mock? | No, start with an empty database | The current data is seed and test data. Import is follow-up F3. | T13 |
 | D5 | CORS or a Vite dev proxy? | CORS, with allowed origins configured by environment variable | `openapi.yaml` already assumes a separate backend origin, and it is the same in tests | T03, T12 |
@@ -80,7 +80,7 @@ Tasks are listed in implementation order.
 | T13 | Switch the frontend to the real backend | P0 | Integration | T08, T09, T10, T12, D4 |
 | T14 | Playwright end-to-end tests | P1 | Testing | T04, T13 |
 | T15 | Remove Lovable leftovers | P1 | Frontend | T13 |
-| T16 | Project README | P1 | Docs | T13, T14 |
+| T16 | Project README | P1 | Docs | T13 |
 | T17 | Keep search results stable while typing | P2 | Frontend | T13 |
 
 **Can run in parallel:** T02 at any time; T05 and T06; T08, T09, and T10; T12 alongside all backend work, because it builds against `openapi.yaml`.
@@ -90,7 +90,7 @@ Tasks are listed in implementation order.
 | ID | Follow-up | Reason |
 | --- | --- | --- |
 | F1 | Replace `@lovable.dev/vite-tanstack-config` with a direct Vite and TanStack Start setup | Riskier than the MVP needs; the app builds with it today |
-| F2 | Adopt Alembic migrations | Needed once the schema must change without losing data |
+| F2 | Adopt Alembic migrations | Required before anyone stores real data, such as the owner's own vocabulary, because `create_all` cannot change existing tables. See D2. |
 | F3 | Import words from browser `localStorage` into the database | Only worthwhile if someone has real data in the mock |
 
 Spec §4 lists the features excluded from the MVP, such as AI features and accounts. They are not repeated here.
@@ -559,7 +559,7 @@ Nothing in the repository directs people or agents back to Lovable, and the app 
 
 ### T16: Project README
 
-**Priority:** P1. **Depends on:** T13, T14.
+**Priority:** P1. **Depends on:** T13.
 
 ## Goal
 
@@ -573,12 +573,12 @@ Someone who has never seen the project can install, run, and test it using only 
 - [ ] It lists all environment variables and their defaults
 - [ ] It explains that deleting an entry also deletes its review history (required by spec §6.3)
 - [ ] It links to `_docs/spec.md` and `openapi.yaml`
-- [ ] It calls the automation CI, not CI/CD
 - [ ] `frontend/README.md` no longer describes Lovable as the way to develop this project
 
 ## Out of scope
 
 - Deployment guides, excluded by spec §10
+- Documenting CI and Playwright, added with T04 and T14
 
 ## Constraints
 
