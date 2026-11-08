@@ -130,27 +130,47 @@ The frontend has one package manager and a clean lint run, so CI can enforce bot
 
 ## Goal
 
-Returning to the Review page always shows what is actually due, while cards in an active session still do not reshuffle.
+Each time the learner opens the Review page, it shows the cards that are due at that moment. During a session, the cards stay in the same order and the count stays the same until the learner leaves the page.
+
+**Steps to reproduce today:** with at least one due card, open Review, answer every card until "Nice work!" appears, click Dashboard in the navigation, then click Review again. The finished cards are shown again as "Card 1 of N". A browser refresh hides the bug, because it clears the cache.
 
 ## Acceptance criteria
 
+Returning to Review shows what is actually due:
+
 - [ ] After finishing a session, going to Dashboard and back shows "Nothing to review right now"
-- [ ] After reviewing one of three due cards, leaving and returning shows "Card 1 of 2"
+- [ ] With three due cards, answering one, leaving, and returning shows "Card 1 of 2"
+- [ ] A card that was revealed but not answered before leaving is still shown on return, because revealing alone is not a review (spec §6.5)
+- [ ] On return, cards already answered never appear, not even briefly before the list updates; "Loading…" may appear instead
+- [ ] A due word deleted on its edit page is not shown when Review is opened again
+- [ ] A due word whose meaning was cleared on its edit page is not shown when Review is opened again
+
+The session itself stays stable:
+
 - [ ] During a session, the card count and order do not change after each answer
+- [ ] Switching to another browser tab and back mid-session does not change the count, order, or current card
 - [ ] A card answered "Again" does not reappear in the same session
-- [ ] A word given a meaning elsewhere and then due appears the next time Review is opened
-- [ ] "Review again" still works after a session and when nothing is due
-- [ ] A new Vitest test reproduces the case by remounting the page with the same `QueryClient`, and fails without the fix
+- [ ] If a submission fails, the error toast appears and the same card stays on screen with the count unchanged
+
+Existing behavior is kept:
+
+- [ ] "Review again" still starts a practice round after a session and when nothing is due
+- [ ] Leaving a practice round and returning shows the due queue, not the practice cards
+- [ ] A new Vitest test remounts the Review page with the same `QueryClient` after a finished session, and fails without the fix
+- [ ] `npm test` passes, including the existing test "replays complete vocabulary after finishing and when no cards are due"
 
 ## Out of scope
 
-- Requeueing "Again" cards within a session, which the spec does not require
+- Putting "Again" cards back into the same session, which the spec does not require
+- Showing a card that becomes due while a session is open; it appears the next time Review is opened
 
 ## Constraints
 
 - Stay inside `frontend/src/routes/review.tsx` and `frontend/src/test/`
-- Cause: `staleTime: Infinity` at `review.tsx:27`, while the invalidation at `review.tsx:54` does not cover the queue
-- Keep the existing visual design
+- Cause: the queue query (`queryKeys.queue`) uses `staleTime: Infinity` at `review.tsx:27`, and the submission handler at `review.tsx:54–55` invalidates only `stats` and `entries`, so the cached queue is reused on every later visit
+- The existing `mount()` helper in `vocabulary-flows.test.tsx` creates a new `QueryClient` on each mount, which is why the current tests miss this; the new test must reuse one client
+- Fix this in how the page uses TanStack Query, not in `services/mock.ts`, so the fix still applies after the switch to the real backend (#10)
+- Do not change the `VocabService` interface or the visual design
 
 ### T03: Backend skeleton ([#2](https://github.com/tingxuanwu/vocab-kasten/issues/2))
 
@@ -622,3 +642,5 @@ Not filed yet:
 
 - T04 (CI) and T14 (Playwright), deferred by the owner for now
 - F1–F3, follow-ups outside the MVP
+
+Groomed by the PM so far: #1 (T02). Once an issue is groomed, the issue is the source of truth; its section here is kept in sync.
