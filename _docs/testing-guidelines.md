@@ -1,0 +1,445 @@
+# VocabKasten testing guidelines
+
+**Status:** Approved 2026-11-08
+**Applies to:** `frontend/`, `backend/`, and CI
+**Based on:** `_docs/spec.md` §10, `_docs/tasks.md`, `openapi.yaml`, and the repository as of 2026-11-08
+
+Every section labels what it describes:
+
+- **[Exists]** is in the repository today and works.
+- **[Planned]** is already a backlog task, so it is agreed scope that hasn't been built yet.
+- **[Proposed]** is a new recommendation from this document. It needs approval before anyone builds it.
+
+Tools that aren't installed appear only under [Planned] or [Proposed], and the reason is given.
+
+---
+
+## 0. Where the project stands today
+
+| Area | State |
+| --- | --- |
+| Frontend stack | React 19, TypeScript (`strict`), TanStack Start, Router and Query, Vite 8, Tailwind, Radix/shadcn UI |
+| Frontend tests **[Exists]** | Vitest 4 with jsdom, React Testing Library and `@testing-library/jest-dom`. 4 files, 26 tests, all passing (`npm test`, 2026-11-08) |
+| Test config **[Exists]** | `frontend/vitest.config.ts` (jsdom, globals, `@` alias, includes `src/**/*.{test,spec}.{ts,tsx}`). `frontend/src/test/setup.ts` stubs `window.scrollTo` and `window.matchMedia` |
+| Type check **[Exists]** | `npx tsc --noEmit` passes. There's no npm script for it |
+| Lint **[Exists, failing]** | `npm run lint` fails with 62 Prettier errors and 7 warnings. T01 (#11) fixes this |
+| Data layer **[Exists]** | All data access goes through `VocabService` (`src/services/types.ts`). The implementation is a browser-storage mock (`src/services/mock.ts`). Scheduling rules are pure functions in `src/services/scheduler.ts` |
+| Backend | `backend/` is empty. FastAPI, SQLAlchemy, SQLite and pytest are **[Planned]** (T03 to T10). `uv` isn't installed in this Codespace |
+| Contract test | **[Planned]** T11 (#12): `openapi.yaml` checked against FastAPI's generated schema |
+| End-to-end | **[Planned]** T14: Playwright isn't installed |
+| CI | **[Planned]** T04: there's no `.github/` folder |
+| Coverage tooling | Not installed: there's no `@vitest/coverage-v8` and no `pytest-cov` |
+| Accessibility tooling | Not installed: no axe or similar |
+| Authentication | Out of MVP scope (spec §4). No endpoint requires credentials (`openapi.yaml`) |
+
+---
+
+## 1. Testing philosophy and quality principles
+
+1. **Test behaviour the learner or the API client can observe**, not implementation details. A good test names a rule from the spec or an acceptance criterion from an issue, and fails when that rule breaks.
+2. **Test each rule at the lowest layer that can prove it**, and add a higher-layer test only to show the pieces are wired together. The scheduling table (spec §6.6) belongs in unit tests. "Finished cards don't come back" (issue #1) needs a component test, because the bug was in the UI's caching.
+3. **Tests are deterministic.** They don't use the real clock, the network, shared databases, real `localStorage` from earlier tests, random ordering, or fixed sleeps.
+4. **A bug fix starts with a failing test.** The repository already does this: commit `2242149` added failing tests for #1, and `68f95fe` fixed them. Keep both commits separate so the history shows the test failing first.
+5. **Coverage is a prompt for questions, not a target.** There's no blanket percentage. What's required is the list of business rules in §8.1, each covered by at least one test.
+6. **Keep the suite fast and boring.** The whole frontend suite runs in about 10 seconds. A test that needs a sleep, a retry or a comment explaining that it's flaky is a bug in the test.
+7. **Don't add frameworks to solve problems we don't have.** Every tool proposed below is tied to a specific gap.
+
+---
+
+## 2. Unit testing strategy
+
+**What counts as a unit:** pure functions and single classes with no I/O, such as scheduling rules, derived states (`isComplete`, `isDue`), blank-string handling and date arithmetic.
+
+### Frontend [Exists]
+
+- `src/services/scheduler.ts` is pure and already has unit tests in `src/services/services.test.ts` (`describe("scheduler")`).
+- Pass a fixed `Date` for "now". Don't let tests depend on `new Date()`.
+
+```ts
+const T0 = new Date("2026-01-10T12:00:00Z");
+
+it("Remembered streak gives 3, 7, 14, 30, 30 days", () => {
+  let c = 0;
+  const got: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    const s = nextSchedule(c, "remembered", T0);
+    c = s.consecutive_remembered;
+    got.push(s.interval_days);
+  }
+  expect(got).toEqual([3, 7, 14, 30, 30]);
+});
+```
+
+### Backend [Planned]
+
+Spec §6.6 moves scheduling into a backend service (T06, #4). Its tests are written in pytest and **reproduce the same rule table** the frontend tests use. The frontend copy of the rules goes away once the frontend uses the real backend (T13).
+
+- The scheduling service takes `now` as an argument or as an injected clock. Tests never patch `datetime` globally.
+- Use `pytest.mark.parametrize` for the interval table, so each row of spec §6.6 is reported as a separate case.
+
+```python
+# backend/tests/unit/test_scheduling.py  (illustrative, backend does not exist yet)
+import pytest
+from datetime import datetime, timedelta, timezone
+from app.services.scheduling import next_schedule
+
+T0 = datetime(2026, 1, 10, 12, tzinfo=timezone.utc)
+
+@pytest.mark.parametrize("consecutive_before, expected_interval", [
+    (0, 3), (1, 7), (2, 14), (3, 30), (4, 30), (10, 30),
+])
+def test_remembered_uses_the_interval_for_the_streak(consecutive_before, expected_interval):
+    result = next_schedule(consecutive_before, "remembered", now=T0)
+    assert result.interval_days == expected_interval
+    assert result.next_review_at == T0 + timedelta(days=expected_interval)
+
+def test_again_resets_streak_and_interval_to_one_day():
+    result = next_schedule(3, "again", now=T0)
+    assert (result.consecutive_remembered, result.interval_days) == (0, 1)
+```
+
+---
+
+## 3. Integration testing strategy
+
+The project has three kinds of integration test. The table shows what each one proves.
+
+| Kind | Proves | Where | State |
+| --- | --- | --- | --- |
+| **Service tests** | Business rules across a whole operation: create, update, review, delete, search, dashboard | `src/services/services.test.ts` against `createMockService` | [Exists] |
+| **Component and route tests** | A route renders the right state and calls the service correctly: loading, empty, error, navigation, query caching | `src/test/*.test.tsx` | [Exists] |
+| **API tests** | HTTP endpoints, validation, status codes, persistence and cascade deletes against a real SQLite database | `backend/tests/api/` | [Planned] T03 to T10 |
+| **Contract test** | `openapi.yaml` and FastAPI's generated schema agree | `backend/tests/contract/` | [Planned] T11 (#12) |
+
+### Service tests [Exists]
+
+Use a fresh `createMockService({ now })` per test, with a controllable clock. **Don't** pass `storageKey`, so nothing persists between tests:
+
+```ts
+function setup() {
+  let current = T0;
+  const svc = createMockService({ now: () => current });
+  return { svc, advance: (days: number) => (current = new Date(current.getTime() + days * DAY_MS)) };
+}
+```
+
+When the real backend arrives (T13), these service-level rules move to backend API tests. The mock service tests stay only for as long as the mock exists.
+
+### Component and route tests [Exists]
+
+- Render the route's component directly (`Route.options.component`) inside a `QueryClientProvider` with `retry: false`.
+- If the behaviour depends on the cache surviving navigation, **share one `QueryClient` across mounts**, as `review-queue.test.tsx` does. A fresh client per mount would have hidden bug #1.
+- Query by role, label and visible text (`getByRole("button", { name: "Reveal answer" })`, `getByLabelText("Meaning (English)")`). Use `data-testid` only when there's no accessible name, for example `card-term`.
+- Prefer `findBy*` and `waitFor` over manual delays.
+
+### API tests [Planned]
+
+- Use FastAPI's `TestClient` with a **temporary SQLite database for each test**. Override the database dependency rather than editing global config. Note that `TestClient` needs `httpx` installed.
+- Assert the status code **and** the response body shape for every endpoint.
+- Turn on foreign keys for every connection, and test that they're on (T03 acceptance criterion).
+
+```python
+# backend/tests/conftest.py  (illustrative)
+@pytest.fixture
+def client(tmp_path):
+    engine = make_engine(f"sqlite:///{tmp_path / 'test.db'}")
+    create_schema(engine)
+    app.dependency_overrides[get_db] = session_factory(engine)
+    yield TestClient(app)
+    app.dependency_overrides.clear()
+```
+
+```python
+# backend/tests/api/test_entries_delete.py  (illustrative)
+def test_deleting_an_entry_also_deletes_its_review_events(client, make_entry, clock):
+    entry = make_entry(term="Haus", meaning="house")
+    clock.advance(days=1)
+    client.post(f"/api/entries/{entry['id']}/reviews", json={"result": "remembered"})
+
+    assert client.delete(f"/api/entries/{entry['id']}").status_code == 204
+    assert client.get(f"/api/entries/{entry['id']}").status_code == 404
+    assert count_review_events(entry["id"]) == 0
+```
+
+Use the paths and status codes defined in `openapi.yaml`, not the ones in this example.
+
+---
+
+## 4. End-to-end testing strategy [Planned, T14]
+
+- **Tool:** Playwright, as the spec names it (§10). It isn't installed. Installing it is part of T14, which depends on CI (T04) and on the frontend using the real backend (T13).
+- **Scope:** keep it small, at **3 to 5 journeys**, each covering something no lower layer can:
+  1. Capture a term without a meaning. It shows in Vocabulary and doesn't show in Review.
+  2. Add a meaning. After the clock moves forward a day, the word is in the review queue.
+  3. Review a card: the meaning stays hidden until revealed, then **Remembered** removes it from the queue, and this survives a page reload.
+  4. Delete an entry with confirmation. It disappears from the list and the dashboard total drops.
+- **Environment:** a real backend process using a temporary SQLite file, and a frontend dev or preview server. Each test starts with an empty database.
+- **Time:** due dates depend on "now". Seed entries through the API with a `next_review_at` that's already due, or expose a test-only clock setting in the backend. Don't wait for real days to pass. **[Proposed]** Decide which approach during T14 grooming.
+- **Not in E2E:** each scheduling interval, every validation message, and visual layout. Lower layers already cover them.
+
+---
+
+## 5. Test naming and organisation conventions
+
+### Frontend [Exists, with formalised conventions]
+
+| Test type | Location | Example |
+| --- | --- | --- |
+| Unit and service | Next to the source file: `src/services/*.test.ts` | `services.test.ts` |
+| Route and component | `src/test/<feature>.test.tsx` | `review-queue.test.tsx`, `vocabulary-flows.test.tsx` |
+| Shared setup | `src/test/setup.ts` | Browser API stubs only |
+
+- `describe` names the feature or situation: `"review queue across visits"`, `"review queue within a session"`.
+- `it` reads as a sentence describing the observable behaviour, in domain words: `"shows nothing to review after finishing a session and returning"`. Avoid names like `"works"`, `"test 1"` or `"calls invalidateQueries"`.
+- If a file was written for an issue, its header comment links the issue (`// Issue #1: …`).
+- **[Proposed]** When `services.test.ts` grows past about 200 lines, split it into `scheduler.test.ts` and `mock.test.ts`, named after the file each one tests.
+
+### Backend [Proposed for T03]
+
+```
+backend/tests/
+  conftest.py          # client, db, clock, make_entry fixtures
+  unit/                # pure functions, no DB
+  api/                 # one file per resource: test_entries.py, test_reviews.py, test_dashboard.py
+  contract/            # openapi.yaml vs generated schema (T11)
+```
+
+- Test function names state the behaviour: `test_blank_meaning_makes_entry_incomplete_and_clears_next_review`.
+- Use one `assert` concept per test. Several asserts about the same outcome are fine.
+
+### E2E [Proposed for T14]
+
+`frontend/e2e/<journey>.spec.ts`, kept out of the Vitest `include` pattern so `npm test` doesn't pick these files up.
+
+---
+
+## 6. Test data, fixtures and factories
+
+### Frontend [Exists]
+
+- **Empty service:** `createMockService()`, then create exactly the entries the test needs. This is the default.
+- **Seed data:** `createMockService({ seed: true })` gives 5 entries. Three are due (`die Sehnsucht`, `gemütlich`, `unterwegs`), one isn't yet due (`Feierabend machen`), and one is incomplete (`die Schadenfreude`). Use the seed only when a test needs that realistic mix, and **say in a comment which seed facts the test relies on**, as `review-queue.test.tsx` does.
+- Don't use the `storageKey` from `services/index.ts` in tests. It persists to `localStorage`.
+- Use real German data, including the awkward cases: umlauts and ß (`Äpfel`, `die Straße`), multi-word phrases (`Feierabend machen`), and articles (`die Sehnsucht`).
+- **[Proposed]** Add a `src/test/factories.ts` with a `makeEntry(overrides)` helper only when 3 or more test files build `VocabularyEntry` objects by hand. Until then, create entries through the service, because that also runs the real scheduling logic.
+
+### Backend [Proposed for T03 and T05]
+
+- Use pytest fixtures in `conftest.py`, not a factory library. The domain has two models, so `factory_boy` would add a dependency without real benefit.
+  - `client` is a `TestClient` with a temporary SQLite database.
+  - `clock` is a controllable clock injected into the app, with `advance(days=…)`.
+  - `make_entry(**overrides)` creates an entry through the API (or the service) and returns the response JSON.
+- Each test gets its own database. Tests never read or write the development database (T03 acceptance criterion).
+- Store and compare timestamps in UTC. Assert ISO 8601 strings that include a timezone.
+
+---
+
+## 7. Mocking and stubbing rules
+
+**Rule of thumb:** mock at the system boundary, and never mock the thing you're testing.
+
+| Boundary | Rule | Status |
+| --- | --- | --- |
+| `services` (frontend data access) | In component tests, point `services.*` at a real in-memory `createMockService` with `vi.spyOn(services, "listEntries").mockImplementation(svc.listEntries)`. This tests real behaviour through the production import path | [Exists] |
+| Failure cases | Use `mockRejectedValueOnce(new Error("offline"))` on a single call, so the rest of the flow stays real | [Exists] |
+| Router | Mock `Link` and `useNavigate` from `@tanstack/react-router` (`importOriginal`, then override). Assert on `navigate` calls instead of rendering a full router | [Exists] |
+| Toasts | Use `vi.spyOn(toast, "error")` to assert error messages | [Exists] |
+| Browser APIs jsdom lacks | Stub them in `src/test/setup.ts` only (`scrollTo`, `matchMedia`) | [Exists] |
+| Clock | Inject it: `createMockService({ now })` on the frontend, a clock dependency on the backend. Use `vi.useFakeTimers()` only for timer-driven UI behaviour, and restore the real timers afterwards | [Exists] / [Proposed] |
+| Scheduler and domain rules | **Never mock.** They're the product | Rule |
+| Database (backend) | **Never mock.** Use a real temporary SQLite database. The cascade delete and foreign-key behaviour only exist in the database | [Proposed] |
+| HTTP client (frontend, after T12) | Test the HTTP client against recorded request and response shapes from `openapi.yaml`, using `vi.spyOn(globalThis, "fetch")`. Don't add MSW unless several test files end up needing realistic network behaviour | [Proposed] |
+
+Always restore mocks: `afterEach(() => { cleanup(); vi.restoreAllMocks(); })`. Every existing test file does this.
+
+---
+
+## 8. Error handling and edge-case testing
+
+### 8.1 Business rules that must be covered
+
+Every rule below needs at least one test at the layer shown. This list replaces a coverage percentage. QA checks it on every change that touches these areas.
+
+| Rule (spec) | Layer | Current coverage |
+| --- | --- | --- |
+| A blank or whitespace-only term is rejected (§6.1) | Service/API, UI | Service ✓, but asserts only `toThrow()` (see 8.3) |
+| An entry without a meaning is incomplete and not in review (§6.1, §8.3) | Service/API, E2E | Service ✓ |
+| The first meaning sets a 1-day interval, due one day later (§6.1) | Unit, Service/API | Service ✓ |
+| Clearing the meaning clears the schedule. Re-adding it restarts at 1 day (§6.2) | Service/API | Service ✓ |
+| Editing optional fields keeps the schedule (§6.2) | Service/API | Service ✓ |
+| Intervals are 3/7/14/30/30. Again resets (§6.6) | Unit | Unit ✓ |
+| Each review is stored with its previous and next interval (§6.6, §8.2) | Service/API | Service ✓ |
+| Delete cascades to review events (§6.3, §8.2) | API (real DB), E2E | Mock only. Needs a DB test (T08) |
+| Search is case-insensitive over term and meaning, including incomplete entries and German characters (§6.4, `openapi.yaml`) | Service/API | Service ✓. Check `ÄPFEL` finds `Äpfel` in the backend |
+| Revealing the answer isn't a review. Only an outcome counts (§6.5) | Component | ✓ (`review-queue.test.tsx`) |
+| Finished cards don't come back on a revisit (#1) | Component | ✓ |
+| Dashboard stats are derived, counting the last 7 days with each word once (§6.7) | Service/API | Service ✓ |
+| Submitted text is preserved without rewriting (§6.1) | Service/API | Service ✓ |
+
+### 8.2 Edge cases to consider for every task
+
+The engineer tests the relevant ones, and QA checks they're tested. If the PM lists them in the issue, so much the better.
+
+- **Blank vs. empty vs. null:** `""`, `"   "`, `null` and a missing field, for `term` and `meaning`.
+- **Time boundaries:** an entry due exactly at "now" counts as due (`<=`). Check the moment just before and just after.
+- **Week boundaries:** a review 6 days and 23 hours ago counts, and one 7 days ago doesn't. Check across midnight in local time, because `weekly_activity` dates are local.
+- **Unicode:** umlauts, ß, case folding (`ÄPFEL`), and leading or trailing whitespace in search.
+- **Search wildcards:** searching for `%` or `_` matches those characters literally (backend `LIKE` escaping).
+- **Stale state:** an entry is deleted or loses its meaning while it's in a review session (covered for the queue in `review-queue.test.tsx`).
+- **Unknown IDs:** get, update, delete or review a non-existent ID.
+- **Double submission:** clicking an outcome twice records one review.
+- **Large inputs:** a very long term or meaning still renders and saves. **[Proposed]** PM decides on length limits when grooming T05.
+
+### 8.3 Error handling rules
+
+- **Assert the specific error, not just that something failed.** The service throws `ValidationError` and `NotFoundError`, so tests should check `rejects.toThrow(ValidationError)` or `rejects.toBeInstanceOf(NotFoundError)`. **[Proposed]** Tighten `"rejects a blank term"`, which uses a bare `.toThrow()`.
+- **The UI shows an error the learner can see and recover from.** `"keeps the same card on screen when a submission fails"` is the model: the call fails, the message is visible, and no state is lost.
+- **The API returns the status codes in `openapi.yaml`** for each failure: validation errors with a field-level message, 404 for unknown IDs, and 409 or 422 where the contract says. Assert both the code and the body.
+- **Unexpected exceptions don't leak stack traces** in API responses.
+
+---
+
+## 9. Authentication and authorization testing
+
+**MVP status:** no authentication or authorization. The spec excludes accounts (§4), and `openapi.yaml` sets `security: []`. There's nothing to test for login, sessions or permissions, and tasks must not add auth tests or auth code.
+
+What to test now:
+
+- **No credentials are needed or sent.** After T12, the HTTP client test asserts that requests carry no `Authorization` header or cookies. This keeps the contract honest.
+- **CORS is the only access control.** A request from an allowed origin gets CORS headers for `GET`, `POST`, `PUT` and `DELETE`, and a request from a disallowed origin doesn't. Allowed origins come from an environment variable (T03 acceptance criterion, decision D5).
+
+If accounts are added later (not MVP), that task must add, at minimum:
+
+- A test that every non-public endpoint returns 401 without credentials.
+- Ownership tests: user A gets 404 (not 403, which would leak that the entry exists) for user B's entries, across get, update, delete, review and search.
+- Tests that dashboard stats count only the current user's data.
+- An update to this section.
+
+---
+
+## 10. Accessibility and security testing considerations
+
+### Accessibility
+
+**[Exists]** The UI already uses `label htmlFor`, `aria-invalid`, `aria-describedby`, `role="status"` for loading, `role="alert"` for errors, `role="alertdialog"` for delete confirmation, `role="img"` with a label on the activity chart, and `nav aria-label="Primary"`.
+
+Rules:
+
+- **Testing Library queries are the first accessibility check.** If a test can't find a control with `getByRole` or `getByLabelText`, a screen-reader user probably can't either. Fix the markup rather than adding a `data-testid`.
+- Assert accessibility state where it matters, for example that an invalid term field has `aria-invalid="true"` and that its error text is linked by `aria-describedby`.
+- **Manual keyboard check** for any task that changes a page: you can reach and use every control with Tab, Enter, Space and Escape, focus is visible, and the review flow (reveal, then Again or Remembered) works without a mouse. QA records it in the verdict.
+- **[Proposed, decide during T14]** Add `@axe-core/playwright` to run an automated scan on each E2E journey page. It's a single dev dependency that reuses Playwright. Don't add `jest-axe` or `vitest-axe` to unit tests: jsdom can't compute colour contrast, so they find less and duplicate the Playwright check.
+
+### Security
+
+The MVP is a single-user app with no auth or secrets, so the risks are mostly injection and data handling.
+
+- **Rendering user text:** terms, meanings and examples render as text, never as HTML. A test that saves `<img src=x onerror=alert(1)>` as a term and asserts it appears literally guards this. There's no `dangerouslySetInnerHTML` in app code today. Keep it that way.
+- **SQL:** queries go through SQLAlchemy with bound parameters. The search wildcard test in §8.2 also covers string building.
+- **Validation:** Pydantic rejects unknown or invalid field types. Add one API test per endpoint with a malformed body.
+- **Secrets:** none in the repo (see `frontend/AGENTS.md`). CI must not need secrets to run the test suite.
+- **Dependencies:** `bunfig.toml` enforces a 24-hour minimum package age for bun installs. **[Proposed]** CI runs `npm audit --audit-level=high` as a report-only step at first. No new scanning tools.
+- Use `/security-review` on changes that touch input handling, the API layer or CORS.
+
+---
+
+## 11. Test execution commands
+
+### Frontend [Exists] (run from `frontend/`)
+
+| Purpose | Command |
+| --- | --- |
+| Install | `npm ci` (npm is the package manager per D1. `bun` isn't installed) |
+| Run all tests once | `npm test` |
+| Watch mode | `npm run test:watch` |
+| One file | `npx vitest run src/test/review-queue.test.tsx` |
+| One test by name | `npx vitest run -t "keeps the same card on screen"` |
+| Type check | `npx tsc --noEmit` (**[Proposed]** add `"typecheck": "tsc --noEmit"` to `package.json` in T01 or T04) |
+| Lint | `npm run lint` (fails until T01 is done) |
+| Build | `npm run build` |
+
+### Backend [Planned] (run from `backend/`, after T03)
+
+| Purpose | Command |
+| --- | --- |
+| Install `uv` (Codespace) | Part of T03. `uv` isn't installed yet |
+| Install dependencies | `uv sync` |
+| Run all tests | `uv run pytest` |
+| One file or test | `uv run pytest tests/api/test_entries.py -k cascade` |
+| Stop at first failure, verbose | `uv run pytest -x -vv` |
+
+### End-to-end [Planned] (after T14)
+
+`npx playwright test` from `frontend/`. The exact setup for starting the servers is defined in T14.
+
+---
+
+## 12. CI quality gates [Planned, T04]
+
+CI runs on every push and pull request (spec §10). It's continuous integration only. There's no deployment workflow, so don't call it CI/CD.
+
+| Gate | Blocks merge? | Available after |
+| --- | --- | --- |
+| Frontend `npm ci` uses the lockfile | Yes | T01 |
+| `npm run lint` with 0 errors (warnings allowed) | Yes | T01 |
+| `tsc --noEmit` passes | Yes | Now |
+| `npm test` passes | Yes | Now |
+| `npm run build` succeeds | Yes | Now |
+| `uv run pytest` passes | Yes | T03 |
+| Contract test (`openapi.yaml` vs. generated schema) | Yes | T11 |
+| Playwright E2E | Yes, once stable for a week. Report-only before that | T14 |
+| `npm audit --audit-level=high` | No, report only | **[Proposed]** |
+| Coverage report | No, report only. Never a percentage gate | **[Proposed]**, needs `@vitest/coverage-v8` and `pytest-cov` |
+
+Rules:
+
+- A failing gate is fixed or the change is reverted. Don't skip a test or mark it `.skip` to get a green build without a linked issue.
+- A flaky test is a bug. Open an issue, fix it within the task, or quarantine it with `it.skip` and an issue link in the same commit.
+- **[Proposed]** Protect `main` on GitHub so required checks must pass before a PR merges.
+
+---
+
+## 13. Definition of Done for testing
+
+A task's testing is done when all of these are true:
+
+- [ ] Every acceptance criterion in the issue is covered by at least one automated test, or the issue comment explains why it was checked by hand (for example, the keyboard check).
+- [ ] Tests sit at the lowest layer that proves the behaviour (§2 to §4).
+- [ ] A bug fix includes a test that failed before the fix, in its own commit or clearly marked.
+- [ ] The relevant edge cases from §8.2 are tested, or noted as not applicable.
+- [ ] No business rule from §8.1 that the task touches has lost coverage.
+- [ ] Tests are deterministic: injected clock, isolated data, no sleeps, mocks restored.
+- [ ] The full suites for the parts touched pass locally (`npm test`, and `uv run pytest` once the backend exists), and lint and type checks pass once T01 is done.
+- [ ] The issue comment lists the commands run and their results.
+- [ ] This document is updated if the task introduces a new test layer, tool or convention.
+
+---
+
+## 14. How the PM, Engineer and QA agents use this document
+
+These guidelines sit alongside the role files in `_docs/team/` and don't replace them. The Software Engineer and QA role files reference this document directly. `_docs/process.md` links it for everyone.
+
+### PM (optional)
+
+The PM role file doesn't require this document. It still helps when grooming to copy the relevant edge cases from §8.2 into the acceptance criteria, and to flag any task that needs a tool that isn't installed.
+
+### Software Engineer (`_docs/team/software-engineer.md`)
+
+- Read §1, §5, §7 and §13 before writing tests. Use the existing patterns (service setup with an injected clock, `services` spies backed by `createMockService`, role-based queries).
+- For bugs, commit the failing test first.
+- Don't install a new test dependency unless the issue allows it. If one seems necessary, comment on the issue.
+- Finish with the §13 checklist and paste the commands and results into the issue comment.
+
+### QA Engineer (`_docs/team/qa-engineer.md`)
+
+- Run the commands in §11 for every area the change touches, and report them exactly as run: `npm test`, 26 passed, 0 failed.
+- Check each acceptance criterion against running code, then check the tests against §8.1 and §8.2. List any case the criteria describe that no test covers, as the role file requires. A missing test for an acceptance criterion is a finding, but the verdict is still based on the criteria and the running code.
+- For UI changes, do the manual keyboard check (§10) and record it.
+- Don't fix tests or code. Report findings in the issue comment.
+
+---
+
+## 15. Keeping this document current
+
+- Update this document as part of the task that changes the testing setup. In practice that means T01, T03, T04, T11 and T14. Move items from [Planned] or [Proposed] to [Exists] at that point.
+- Keep it short. If a section grows into a tutorial, link to the tool's docs instead.

@@ -1,3 +1,16 @@
 node_modules/
 .output/
 .wrangler/
+
+# Backend (Python, uv, SQLite)
+backend/.venv/
+backend/data/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
