@@ -4,13 +4,25 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from sqlalchemy.engine import URL, make_url
+from sqlalchemy.exc import ArgumentError, NoSuchModuleError
+
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 
-DATABASE_PATH_ENV = "VOCABKASTEN_DATABASE_PATH"
+DATABASE_URL_ENV = "VOCABKASTEN_DATABASE_URL"
+# Replaced by DATABASE_URL_ENV in #19. Still checked, only to reject it with a clear message.
+OLD_DATABASE_PATH_ENV = "VOCABKASTEN_DATABASE_PATH"
 CORS_ORIGINS_ENV = "VOCABKASTEN_CORS_ORIGINS"
 
 DEFAULT_DATABASE_PATH = BACKEND_DIR / "data" / "vocabkasten.db"
+DEFAULT_DATABASE_URL = make_url(f"sqlite:///{DEFAULT_DATABASE_PATH}")
 DEFAULT_CORS_ORIGINS = ("http://localhost:8080",)
+
+EXAMPLE_DATABASE_URL = "sqlite:///data/vocabkasten.db"
+
+
+class ConfigurationError(Exception):
+    """The environment holds a setting the app can't start with. Messages never contain passwords."""
 
 
 def parse_origins(value: str) -> list[str]:
@@ -18,17 +30,91 @@ def parse_origins(value: str) -> list[str]:
     return [origin.strip() for origin in value.split(",") if origin.strip()]
 
 
+def _masked(url: URL) -> str:
+    return url.render_as_string(hide_password=True)
+
+
+def _resolve_sqlite_url(url: URL) -> URL:
+    """Reject in-memory databases and resolve a relative file path against backend/."""
+    database = url.database or ""
+    is_uri = url.query.get("uri") in ("true", "1")
+    path = database.removeprefix("file:") if is_uri else database
+    if not path or path == ":memory:" or (is_uri and url.query.get("mode") == "memory"):
+        raise ConfigurationError(
+            f"{DATABASE_URL_ENV}={_masked(url)} is an in-memory SQLite database. The app needs a "
+            f"database file so that data is kept, for example {EXAMPLE_DATABASE_URL}"
+        )
+    if Path(path).is_absolute():
+        return url
+    absolute = str(BACKEND_DIR / path)
+    return url.set(database=f"file:{absolute}" if is_uri else absolute)
+
+
+def resolve_database_url(value: str | URL) -> URL:
+    """Parse a database URL and check that SQLAlchemy can load its dialect and driver.
+
+    Doesn't connect to the database. Raises ConfigurationError, without the password, if the
+    value can't be used.
+    """
+    if isinstance(value, str):
+        value = value.strip()
+        if not value:
+            raise ConfigurationError(
+                f"{DATABASE_URL_ENV} is set but empty. Unset it to use the default database, "
+                f"or set a database URL such as {EXAMPLE_DATABASE_URL}"
+            )
+        try:
+            url = make_url(value)
+        except ArgumentError:
+            # `from None`: SQLAlchemy's own error would put the raw value, password included, in the traceback.
+            raise ConfigurationError(
+                f"{DATABASE_URL_ENV} isn't a valid database URL. Example: {EXAMPLE_DATABASE_URL}"
+            ) from None
+    else:
+        url = value
+
+    try:
+        dialect = url.get_dialect()
+    except NoSuchModuleError:
+        raise ConfigurationError(
+            f"{DATABASE_URL_ENV}={_masked(url)} names the unknown database dialect "
+            f"'{url.get_backend_name()}'. Only SQLite is supported, for example {EXAMPLE_DATABASE_URL}"
+        ) from None
+    try:
+        dialect.import_dbapi()
+    except ImportError as error:
+        driver = error.name or url.get_driver_name()
+        raise ConfigurationError(
+            f"{DATABASE_URL_ENV}={_masked(url)} needs the database driver '{driver}', which isn't "
+            f"installed. Only SQLite is supported out of the box"
+        ) from None
+
+    if dialect.name == "sqlite":
+        return _resolve_sqlite_url(url)
+    return url
+
+
 @dataclass(frozen=True)
 class Settings:
-    database_path: Path = DEFAULT_DATABASE_PATH
+    # A str is accepted too and resolved like the environment variable. repr() and str() of a URL
+    # hide its password, so logging the settings can't leak it.
+    database_url: URL = DEFAULT_DATABASE_URL
     cors_origins: list[str] = field(default_factory=lambda: list(DEFAULT_CORS_ORIGINS))
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "database_url", resolve_database_url(self.database_url))
 
     @classmethod
     def from_env(cls) -> "Settings":
-        db = os.environ.get(DATABASE_PATH_ENV)
+        old_path = os.environ.get(OLD_DATABASE_PATH_ENV)
+        if old_path is not None:
+            raise ConfigurationError(
+                f"{OLD_DATABASE_PATH_ENV} was replaced by {DATABASE_URL_ENV}. Unset it and set "
+                f"{DATABASE_URL_ENV}=sqlite:///{old_path.strip()} instead"
+            )
+        url = os.environ.get(DATABASE_URL_ENV)
         origins = os.environ.get(CORS_ORIGINS_ENV)
         return cls(
-            # A relative path is resolved against backend/, so it does not depend on the shell's directory.
-            database_path=BACKEND_DIR / db if db else DEFAULT_DATABASE_PATH,
+            database_url=url if url is not None else DEFAULT_DATABASE_URL,
             cors_origins=parse_origins(origins) if origins is not None else list(DEFAULT_CORS_ORIGINS),
         )

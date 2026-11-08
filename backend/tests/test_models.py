@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError, StatementError
 from app.config import BACKEND_DIR, Settings
 from app.main import create_app
 from app.models import ReviewEvent, VocabularyEntry
+from tests.conftest import sqlite_url
 
 T0 = datetime(2026, 11, 1, 9, 30, tzinfo=UTC)
 
@@ -79,11 +80,11 @@ def event_count(db, entry_id: int | None = None) -> int:
 # Tables and startup
 
 
-def test_starting_the_app_on_a_new_file_creates_exactly_the_two_tables(settings):
+def test_starting_the_app_on_a_new_file_creates_exactly_the_two_tables(settings, database_path):
     with TestClient(create_app(settings)):
         pass
 
-    assert table_names(settings.database_path) == {"vocabulary_entries", "review_events"}
+    assert table_names(database_path) == {"vocabulary_entries", "review_events"}
 
 
 def test_app_startup_creates_the_tables_without_the_test_importing_the_models(tmp_path):
@@ -91,14 +92,13 @@ def test_app_startup_creates_the_tables_without_the_test_importing_the_models(tm
     database_path = tmp_path / "fresh.db"
     script = (
         "import sys\n"
-        "from pathlib import Path\n"
         "from fastapi.testclient import TestClient\n"
         "from app.config import Settings\n"
         "from app.main import create_app\n"
-        "with TestClient(create_app(Settings(database_path=Path(sys.argv[1])))):\n"
+        "with TestClient(create_app(Settings(database_url='sqlite:///' + sys.argv[1]))):\n"
         "    pass\n"
     )
-    env = {"VOCABKASTEN_DATABASE_PATH": str(tmp_path / "import-guard.db"), "PATH": ""}
+    env = {"VOCABKASTEN_DATABASE_URL": sqlite_url(tmp_path / "import-guard.db"), "PATH": ""}
     subprocess.run(
         [sys.executable, "-c", script, str(database_path)], cwd=BACKEND_DIR, env=env, check=True
     )
@@ -113,7 +113,7 @@ def test_a_database_file_without_tables_gets_both_tables_on_the_next_start(tmp_p
     database_path.touch()
     assert table_names(database_path) == set()
 
-    with TestClient(create_app(Settings(database_path=database_path))):
+    with TestClient(create_app(Settings(database_url=sqlite_url(database_path)))):
         pass
 
     assert table_names(database_path) == {"vocabulary_entries", "review_events"}
