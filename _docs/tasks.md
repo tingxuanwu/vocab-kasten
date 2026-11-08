@@ -57,31 +57,31 @@ The tasks below assume the recommended option. Changing a decision changes the t
 
 ## 3. Prioritized backlog
 
-Tasks are listed in implementation order.
+Tasks are listed in implementation order. Issues were filed by priority, P0 first, so issue numbers follow priority rather than this order. T04 and T14 are deferred and have no issue yet.
 
 - **P0:** the MVP does not work without it.
 - **P1:** the spec requires it, but the app works without it.
 - **P2:** polish, can be cut if time runs short.
 
-| ID | Task | Priority | Area | Depends on |
-| --- | --- | --- | --- | --- |
-| T01 | Frontend baseline: one package manager, lint passing | P1 | Frontend | D1 |
-| T02 | Fix finished review cards reappearing | P0 | Frontend | None |
-| T03 | Backend skeleton | P0 | Backend | D2, D5 |
-| T04 | GitHub Actions CI | P1 | Testing | T01, T03 |
-| T05 | Database models and API schemas | P0 | Backend | T03 |
-| T06 | Scheduling service | P0 | Backend | T03 |
-| T07 | Create, get, list, and search entries | P0 | Backend | T05, T06 |
-| T08 | Update and delete entries | P0 | Backend | T07 |
-| T09 | Review queue, submission, and events | P0 | Backend | T07 |
-| T10 | Dashboard endpoint | P0 | Backend | T05 |
-| T11 | Contract test against `openapi.yaml` | P1 | Testing | T07–T10, D3 |
-| T12 | Frontend HTTP client | P0 | Integration | D5 |
-| T13 | Switch the frontend to the real backend | P0 | Integration | T08, T09, T10, T12, D4 |
-| T14 | Playwright end-to-end tests | P1 | Testing | T04, T13 |
-| T15 | Remove Lovable leftovers | P1 | Frontend | T13 |
-| T16 | Project README | P1 | Docs | T13 |
-| T17 | Keep search results stable while typing | P2 | Frontend | T13 |
+| ID | Issue | Task | Priority | Area | Depends on |
+| --- | --- | --- | --- | --- | --- |
+| T01 | [#11](https://github.com/tingxuanwu/vocab-kasten/issues/11) | Frontend baseline: one package manager, lint passing | P1 | Frontend | D1 |
+| T02 | [#1](https://github.com/tingxuanwu/vocab-kasten/issues/1) | Fix finished review cards reappearing | P0 | Frontend | None |
+| T03 | [#2](https://github.com/tingxuanwu/vocab-kasten/issues/2) | Backend skeleton | P0 | Backend | D2, D5 |
+| T04 | Deferred | GitHub Actions CI | P1 | Testing | T01, T03 |
+| T05 | [#3](https://github.com/tingxuanwu/vocab-kasten/issues/3) | Database models and API schemas | P0 | Backend | T03 |
+| T06 | [#4](https://github.com/tingxuanwu/vocab-kasten/issues/4) | Scheduling service | P0 | Backend | T03 |
+| T07 | [#5](https://github.com/tingxuanwu/vocab-kasten/issues/5) | Create, get, list, and search entries | P0 | Backend | T05, T06 |
+| T08 | [#6](https://github.com/tingxuanwu/vocab-kasten/issues/6) | Update and delete entries | P0 | Backend | T07 |
+| T09 | [#7](https://github.com/tingxuanwu/vocab-kasten/issues/7) | Review queue, submission, and events | P0 | Backend | T07 |
+| T10 | [#8](https://github.com/tingxuanwu/vocab-kasten/issues/8) | Dashboard endpoint | P0 | Backend | T05 |
+| T11 | [#12](https://github.com/tingxuanwu/vocab-kasten/issues/12) | Contract test against `openapi.yaml` | P1 | Testing | T07–T10, D3 |
+| T12 | [#9](https://github.com/tingxuanwu/vocab-kasten/issues/9) | Frontend HTTP client | P0 | Integration | D5 |
+| T13 | [#10](https://github.com/tingxuanwu/vocab-kasten/issues/10) | Switch the frontend to the real backend | P0 | Integration | T08, T09, T10, T12, D4 |
+| T14 | Deferred | Playwright end-to-end tests | P1 | Testing | T04, T13 |
+| T15 | [#13](https://github.com/tingxuanwu/vocab-kasten/issues/13) | Remove Lovable leftovers | P1 | Frontend | T13 |
+| T16 | [#14](https://github.com/tingxuanwu/vocab-kasten/issues/14) | Project README | P1 | Docs | T13 |
+| T17 | [#15](https://github.com/tingxuanwu/vocab-kasten/issues/15) | Keep search results stable while typing | P2 | Frontend | T13 |
 
 **Can run in parallel:** T02 at any time; T05 and T06; T08, T09, and T10; T12 alongside all backend work, because it builds against `openapi.yaml`.
 
@@ -97,7 +97,7 @@ Spec §4 lists the features excluded from the MVP, such as AI features and accou
 
 ## 4. Groomed tasks
 
-### T01: Frontend baseline: one package manager, lint passing
+### T01: Frontend baseline: one package manager, lint passing ([#11](https://github.com/tingxuanwu/vocab-kasten/issues/11))
 
 **Priority:** P1. **Depends on:** D1.
 
@@ -124,7 +124,7 @@ The frontend has one package manager and a clean lint run, so CI can enforce bot
 - Stay inside `frontend/`
 - Use the existing ESLint and Prettier configuration; do not relax any rules
 
-### T02: Fix finished review cards reappearing
+### T02: Fix finished review cards reappearing ([#1](https://github.com/tingxuanwu/vocab-kasten/issues/1))
 
 **Priority:** P0. **Depends on:** none.
 
@@ -152,7 +152,7 @@ Returning to the Review page always shows what is actually due, while cards in a
 - Cause: `staleTime: Infinity` at `review.tsx:27`, while the invalidation at `review.tsx:54` does not cover the queue
 - Keep the existing visual design
 
-### T03: Backend skeleton
+### T03: Backend skeleton ([#2](https://github.com/tingxuanwu/vocab-kasten/issues/2))
 
 **Priority:** P0. **Depends on:** D2, D5.
 
@@ -185,7 +185,7 @@ An engineer can install and start an empty FastAPI app backed by SQLite, and run
 - Serve API routes under `/api`
 - Do not add endpoints that are not in `openapi.yaml`
 
-### T04: GitHub Actions CI
+### T04: GitHub Actions CI (deferred, no issue yet)
 
 **Priority:** P1. **Depends on:** T01, T03.
 
@@ -212,7 +212,7 @@ Every push and pull request automatically runs the frontend and backend checks.
 - Tests must use an isolated database
 - Describe this as CI, not CI/CD (spec §10)
 
-### T05: Database models and API schemas
+### T05: Database models and API schemas ([#3](https://github.com/tingxuanwu/vocab-kasten/issues/3))
 
 **Priority:** P0. **Depends on:** T03.
 
@@ -243,7 +243,7 @@ Entries and review events can be stored in SQLite with enforced relationships, a
 - Do not expose ORM objects directly from the API (spec §9)
 - Keep SQLite-specific code to a minimum (spec §10)
 
-### T06: Scheduling service
+### T06: Scheduling service ([#4](https://github.com/tingxuanwu/vocab-kasten/issues/4))
 
 **Priority:** P0. **Depends on:** T03.
 
@@ -275,7 +275,7 @@ The scheduling rules exist as a pure, tested backend service with no database or
 - `frontend/src/services/scheduler.ts` and its tests define the expected behavior
 - Time is passed in as an argument
 
-### T07: Create, get, list, and search entries
+### T07: Create, get, list, and search entries ([#5](https://github.com/tingxuanwu/vocab-kasten/issues/5))
 
 **Priority:** P0. **Depends on:** T05, T06.
 
@@ -309,7 +309,7 @@ The scheduling rules exist as a pure, tested backend service with no database or
 - SQLite's `LOWER()` and `LIKE` only fold ASCII, so they are not sufficient for search
 - Keep the path parameter a string
 
-### T08: Update and delete entries
+### T08: Update and delete entries ([#6](https://github.com/tingxuanwu/vocab-kasten/issues/6))
 
 **Priority:** P0. **Depends on:** T07.
 
@@ -341,7 +341,7 @@ The scheduling rules exist as a pure, tested backend service with no database or
 - Use the service from T06
 - Do not configure the input model to forbid extra fields
 
-### T09: Review queue, submission, and events
+### T09: Review queue, submission, and events ([#7](https://github.com/tingxuanwu/vocab-kasten/issues/7))
 
 **Priority:** P0. **Depends on:** T07.
 
@@ -374,7 +374,7 @@ The scheduling rules exist as a pure, tested backend service with no database or
 - Use the service from T06
 - Save the schedule and event in one transaction
 
-### T10: Dashboard endpoint
+### T10: Dashboard endpoint ([#8](https://github.com/tingxuanwu/vocab-kasten/issues/8))
 
 **Priority:** P0. **Depends on:** T05.
 
@@ -406,7 +406,7 @@ The scheduling rules exist as a pure, tested backend service with no database or
 - Compute by calendar date. Do not copy the mock's approach of subtracting 24-hour periods, which can repeat a date when clocks change.
 - Include `tzdata` if the target platforms need it
 
-### T11: Contract test against `openapi.yaml`
+### T11: Contract test against `openapi.yaml` ([#12](https://github.com/tingxuanwu/vocab-kasten/issues/12))
 
 **Priority:** P1. **Depends on:** T07–T10, D3.
 
@@ -432,7 +432,7 @@ A test fails whenever the running API and `openapi.yaml` stop matching.
 - Stay inside `backend/tests/`
 - Ignore representation differences that do not change meaning, such as how nullable types are written, and FastAPI's automatically added 422 responses
 
-### T12: Frontend HTTP client
+### T12: Frontend HTTP client ([#9](https://github.com/tingxuanwu/vocab-kasten/issues/9))
 
 **Priority:** P0. **Depends on:** D5.
 
@@ -467,7 +467,7 @@ All are checked by Vitest tests with `fetch` stubbed.
 - Use `fetch`; do not add an HTTP library
 - `LOVABLE_API_KEY` and other secrets do not belong in this client
 
-### T13: Switch the frontend to the real backend
+### T13: Switch the frontend to the real backend ([#10](https://github.com/tingxuanwu/vocab-kasten/issues/10))
 
 **Priority:** P0. **Depends on:** T08, T09, T10, T12, D4.
 
@@ -501,7 +501,7 @@ With the frontend and backend both running:
 - Keep `ssr: false` on data routes
 - Preserve the approved UI (spec §7, §15)
 
-### T14: Playwright end-to-end tests
+### T14: Playwright end-to-end tests (deferred, no issue yet)
 
 **Priority:** P1. **Depends on:** T04, T13.
 
@@ -530,7 +530,7 @@ A small browser test suite proves the main journeys work across the real fronten
 - A word is not due for a day, so create due cards by setting `next_review_at` directly in the temporary database
 - Do not add test-only API endpoints
 
-### T15: Remove Lovable leftovers
+### T15: Remove Lovable leftovers ([#13](https://github.com/tingxuanwu/vocab-kasten/issues/13))
 
 **Priority:** P1. **Depends on:** T13.
 
@@ -557,7 +557,7 @@ Nothing in the repository directs people or agents back to Lovable, and the app 
 - Stay inside `frontend/` and `AGENTS.md`
 - `.lovable/` files ask that the owner be consulted before deletion, so get approval before removing them
 
-### T16: Project README
+### T16: Project README ([#14](https://github.com/tingxuanwu/vocab-kasten/issues/14))
 
 **Priority:** P1. **Depends on:** T13.
 
@@ -585,7 +585,7 @@ Someone who has never seen the project can install, run, and test it using only 
 - Stay inside `README.md` and `frontend/README.md`
 - Run every documented command before finishing
 
-### T17: Keep search results stable while typing
+### T17: Keep search results stable while typing ([#15](https://github.com/tingxuanwu/vocab-kasten/issues/15))
 
 **Priority:** P2. **Depends on:** T13.
 
@@ -614,9 +614,11 @@ Typing in search does not flash a loading state or send a request for every keys
 - Use TanStack Query features already in the project; do not add a library
 - This was found by reading the code, so confirm it in the browser first
 
-## 5. Before creating GitHub Issues
+## 5. GitHub Issues
 
-1. Approve this backlog and decisions D1–D5, or tell the PM what to change.
-2. Push the local commits and commit `AGENTS.md`, `CLAUDE.md`, `_docs/team/`, `_docs/task-template.md`, and this file, because issues will link to them.
-3. Add `_docs/process.md`, or remove the reference from `AGENTS.md`.
-4. When issues are created, replace the `T` and `F` IDs here with issue numbers so the "moved to" links work.
+Done on 2026-11-08: the backlog and decisions D1–D5 were approved, and issues #1–#15 were filed in priority order, P0 first. Each issue is labeled with its priority and area.
+
+Not filed yet:
+
+- T04 (CI) and T14 (Playwright), deferred by the owner for now
+- F1–F3, follow-ups outside the MVP
