@@ -21,7 +21,7 @@ class VocabularyEntry(Base):
     __table_args__ = {"sqlite_autoincrement": True}
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    # Text has no length limit; the MVP sets none (#3, Out of scope).
+    # Length limits are enforced once, in app/schemas (EntryInput); the columns stay plain Text.
     term: Mapped[str] = mapped_column(Text, nullable=False)
     meaning: Mapped[str | None] = mapped_column(Text)
     explanation: Mapped[str | None] = mapped_column(Text)

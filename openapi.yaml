@@ -330,23 +330,32 @@ components:
 
         Text is stored as submitted, without trimming or rewriting. The exception is an
         optional field that is empty or whitespace-only, which is stored as null.
+
+        Length limits (`maxLength`) count the Unicode characters (code points) of the value
+        exactly as submitted, before any trimming or blank-to-null conversion. An optional
+        field that is whitespace-only and longer than its limit is rejected.
       required: [term]
       additionalProperties: true
       properties:
         term:
           type: string
+          maxLength: 100
           description: German word or phrase. Must contain a non-whitespace character.
           pattern: \S
         meaning:
           type: [string, 'null']
+          maxLength: 250
           description: English meaning. A non-blank value makes the entry complete.
         explanation:
           type: [string, 'null']
+          maxLength: 1000
         example_sentence:
           type: [string, 'null']
+          maxLength: 250
           description: German example sentence
         example_translation:
           type: [string, 'null']
+          maxLength: 250
           description: English translation of the example sentence
     ReviewInput:
       type: object

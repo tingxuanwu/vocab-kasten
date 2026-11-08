@@ -340,17 +340,6 @@ def test_text_reads_back_exactly_as_written(db, session_factory, term):
     assert (stored.term, stored.meaning) == (term, term)
 
 
-def test_long_term_and_meaning_save_unchanged(db, session_factory):
-    term = "ä" * 10_000
-    meaning = "m" * 10_000
-    entry = make_entry(db, term=term, meaning=meaning)
-
-    with session_factory() as fresh:
-        stored = fresh.get(VocabularyEntry, entry.id)
-
-    assert (stored.term, stored.meaning) == (term, meaning)
-
-
 # Timestamps
 
 

@@ -70,4 +70,5 @@ tests/
 - IDs are integers that are never reused (`AUTOINCREMENT`, which makes SQLite add its own `sqlite_sequence` table). The schemas turn them into strings for the API.
 - Timestamps are stored as UTC and read back as timezone-aware UTC values. Saving a timestamp without timezone information raises an error.
 - `review_events.result` has a database `CHECK` constraint allowing only `again` and `remembered`.
+- `EntryInput` limits the editable text fields (`term` 100, `meaning` 250, `explanation` 1000, `example_sentence` 250, `example_translation` 250 characters), defined once in `app/schemas/entry.py` as `MAX_LENGTHS` and counted on the value as submitted, before blank-to-null. The database columns themselves have no length limit.
 - The models don't set `created_at`, `updated_at` or any scheduling values; the caller does (#4 to #8).

@@ -139,6 +139,127 @@ def test_entry_input_ignores_the_extra_fields_the_edit_form_sends():
     }
 
 
+# EntryInput length limits (decided by the user). Literal values, so a changed limit in
+# app/schemas fails here instead of silently passing.
+
+LIMITS = {
+    "term": 100,
+    "meaning": 250,
+    "explanation": 1000,
+    "example_sentence": 250,
+    "example_translation": 250,
+}
+
+
+def body_with(field: str, value: str) -> dict:
+    return {"term": "Äpfel"} | {field: value}
+
+
+@pytest.mark.parametrize("field", LIMITS)
+def test_a_value_of_exactly_the_limit_is_accepted_and_reads_back_unchanged(db, session_factory, field):
+    value = "ä" * LIMITS[field]
+    parsed = EntryInput.model_validate(body_with(field, value))
+    row = VocabularyEntryRow(**parsed.model_dump(), created_at=T0, updated_at=T0)
+    db.add(row)
+    db.commit()
+
+    with session_factory() as fresh:
+        assert getattr(fresh.get(VocabularyEntryRow, row.id), field) == value
+
+
+@pytest.mark.parametrize("field", LIMITS)
+def test_a_value_one_character_over_the_limit_is_rejected(field):
+    with pytest.raises(ValidationError) as exc:
+        EntryInput.model_validate(body_with(field, "a" * (LIMITS[field] + 1)))
+
+    assert error_fields(exc) == {field}
+
+
+@pytest.mark.parametrize(
+    "term, accepted",
+    [
+        ("ä" * 100, True),  # 200 bytes in UTF-8
+        ("ß" * 50 + "Ä" * 51, False),  # 101 characters
+        ("\U0001f600" * 100, True),  # one code point each, two UTF-16 units
+    ],
+    ids=["100-umlauts", "101-german-letters", "100-emoji"],
+)
+def test_limits_count_characters_not_bytes(term, accepted):
+    if accepted:
+        assert EntryInput.model_validate({"term": term}).term == term
+    else:
+        with pytest.raises(ValidationError) as exc:
+            EntryInput.model_validate({"term": term})
+        assert error_fields(exc) == {"term"}
+
+
+def test_surrounding_spaces_count_towards_the_term_limit():
+    with pytest.raises(ValidationError) as exc:
+        EntryInput.model_validate({"term": " " + "a" * 100})
+
+    assert error_fields(exc) == {"term"}
+
+
+@pytest.mark.parametrize("field", [f for f in LIMITS if f != "term"])
+def test_whitespace_only_optional_value_over_the_limit_is_rejected_not_nulled(field):
+    with pytest.raises(ValidationError) as exc:
+        EntryInput.model_validate(body_with(field, " " * (LIMITS[field] + 1)))
+
+    assert error_fields(exc) == {field}
+
+
+@pytest.mark.parametrize("field", [f for f in LIMITS if f != "term"])
+def test_whitespace_only_optional_value_within_the_limit_still_becomes_null(field):
+    assert getattr(EntryInput.model_validate(body_with(field, " " * LIMITS[field])), field) is None
+
+
+def test_null_and_missing_optional_fields_are_not_affected_by_limits():
+    parsed = EntryInput.model_validate({"term": "Äpfel", "meaning": None, "explanation": None})
+
+    assert [getattr(parsed, f) for f in OPTIONAL_FIELDS] == [None, None, None, None]
+
+
+def test_edit_form_body_is_limited_only_on_the_editable_fields():
+    long = "x" * 5000
+    body = {
+        "id": long,
+        "term": "gemütlich",
+        "meaning": "cosy",
+        "created_at": long,
+        "next_review_at": long,
+        "foo": long,
+    }
+
+    assert EntryInput.model_validate(body).model_dump() == {
+        "term": "gemütlich",
+        "meaning": "cosy",
+        "explanation": None,
+        "example_sentence": None,
+        "example_translation": None,
+    }
+
+
+def max_length(prop: dict) -> int | None:
+    """maxLength of a property, also when Pydantic puts it on the string branch of an anyOf."""
+    if "maxLength" in prop:
+        return prop["maxLength"]
+    found = {max_length(option) for option in prop.get("anyOf", [])} - {None}
+    return found.pop() if found else None
+
+
+def test_openapi_entry_input_declares_the_limits():
+    props = OPENAPI["EntryInput"]["properties"]
+
+    assert {f: props[f].get("maxLength") for f in LIMITS} == LIMITS
+    assert "before any trimming" in OPENAPI["EntryInput"]["description"]
+
+
+def test_generated_entry_input_schema_declares_the_limits():
+    props = EntryInput.model_json_schema()["properties"]
+
+    assert {f: max_length(props[f]) for f in LIMITS} == LIMITS
+
+
 # ReviewInput
 
 
