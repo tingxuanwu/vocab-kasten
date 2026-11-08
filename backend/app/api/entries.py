@@ -1,18 +1,18 @@
-"""Vocabulary entries: create, get, list and search (openapi.yaml `/entries`)."""
+"""Vocabulary entries: create, get, list, search, update and delete (openapi.yaml `/entries`)."""
 
 import re
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.clock import get_now
 from app.database import get_db
 from app.models import VocabularyEntry as EntryModel
 from app.schemas.entry import EntryInput, VocabularyEntry
-from app.services.scheduling import schedule_for_new_entry
+from app.services.scheduling import Schedule, schedule_after_edit, schedule_for_new_entry
 
 router = APIRouter(prefix="/entries", tags=["Entries"])
 
@@ -97,8 +97,67 @@ def list_entries(db: DbSession, search: str | None = None) -> list[VocabularyEnt
     responses={404: {"description": "No entry has this ID"}},
 )
 def get_entry(id: str, db: DbSession) -> VocabularyEntry:
-    key = _parse_id(id)
+    return _to_response(_get_or_404(db, id))
+
+
+def _get_or_404(db: Session, entry_id: str) -> EntryModel:
+    key = _parse_id(entry_id)
     entry = db.get(EntryModel, key) if key is not None else None
     if entry is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=NOT_FOUND)
+    return entry
+
+
+@router.put(
+    "/{id}",
+    response_model=VocabularyEntry,
+    operation_id="updateEntry",
+    summary="Replace an entry's editable fields",
+    responses={404: {"description": "No entry has this ID"}},
+)
+def update_entry(id: str, body: EntryInput, db: DbSession, now: Now) -> VocabularyEntry:
+    entry = _get_or_404(db, id)
+    # Computed before anything on the entry changes: if the service rejects the stored
+    # schedule (ValueError), the request fails with nothing modified or committed. The result
+    # is stored as returned, without validating or repairing it (spec §6.2).
+    schedule = schedule_after_edit(
+        entry.meaning,
+        body.meaning,
+        Schedule(entry.interval_days, entry.consecutive_remembered, entry.next_review_at),
+        now,
+    )
+    # Full replacement: an omitted optional field is None in EntryInput and becomes null.
+    # Server-owned fields in the body (id, timestamps, schedule) aren't in EntryInput.
+    entry.term = body.term
+    entry.meaning = body.meaning
+    entry.explanation = body.explanation
+    entry.example_sentence = body.example_sentence
+    entry.example_translation = body.example_translation
+    entry.updated_at = now
+    entry.interval_days = schedule.interval_days
+    entry.consecutive_remembered = schedule.consecutive_remembered
+    entry.next_review_at = schedule.next_review_at
+    db.commit()
     return _to_response(entry)
+
+
+@router.delete(
+    "/{id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    operation_id="deleteEntry",
+    summary="Delete an entry",
+    responses={404: {"description": "No entry has this ID"}},
+)
+def delete_entry(id: str, db: DbSession) -> Response:
+    key = _parse_id(id)
+    # A SQL DELETE, so the entry's review events are removed by the database's
+    # ON DELETE CASCADE (spec §6.3), never loaded or deleted here.
+    deleted = 0
+    if key is not None:
+        deleted = db.execute(delete(EntryModel).where(EntryModel.id == key)).rowcount
+    if deleted == 0:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=NOT_FOUND)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
