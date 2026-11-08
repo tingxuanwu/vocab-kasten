@@ -69,10 +69,10 @@ app/
   schemas/      Pydantic request and response schemas, named after the openapi.yaml components
   services/     scheduling rules (scheduling.py): complete, due, intervals; pure, `now` passed in
   api/          routers, one module per resource (#5 to #8)
-    entries.py  POST, GET /api/entries (list and search) and GET /api/entries/{id}
+    entries.py  POST, GET /api/entries (list and search), and GET, PUT, DELETE /api/entries/{id}
 tests/
   conftest.py   settings, client, clock, make_entry, session_factory and db fixtures with a temporary database
-  test_entries.py  create, get, list and search entries through the API
+  test_entries.py  create, get, list, search, update and delete entries through the API, incl. the delete cascade
   test_database.py  database URL, startup errors, SQLite setup
   test_models.py   tables, constraints, cascade deletes, text and timestamps
   test_schemas.py  validation, JSON output and the match with openapi.yaml
@@ -81,7 +81,7 @@ tests/
 
 ## Data model notes
 
-- Deleting an entry deletes its review events. The foreign key has `ON DELETE CASCADE`, so this also happens for deletes that bypass the ORM, and it depends on the `PRAGMA foreign_keys=ON` listener in `database.py`.
+- Deleting an entry deletes its review events. The foreign key has `ON DELETE CASCADE`, so this also happens for deletes that bypass the ORM, and it depends on the `PRAGMA foreign_keys=ON` listener in `database.py`. `DELETE /api/entries/{id}` runs a SQL `DELETE` on the entry and leaves the review events to the database; `test_deleting_an_entry_deletes_its_review_events` in `test_entries.py` proves the cascade through the API on a real SQLite file (spec §6.3).
 - IDs are integers that are never reused. The schemas turn them into strings for the API. How this holds per database:
   - SQLite: through the models' `sqlite_autoincrement` option (`AUTOINCREMENT`, which makes SQLite add its own `sqlite_sequence` table). Tested.
   - PostgreSQL: through the integer primary key's sequence, which never hands out a value twice, so no extra option is needed. Not tested on PostgreSQL yet.
@@ -92,3 +92,4 @@ tests/
 - The models don't set `created_at`, `updated_at` or any scheduling values; the caller does (#4 to #8). The entries endpoints read "now" once per request from `get_now` in `app/clock.py`.
 - Search (`GET /api/entries?search=…`) filters in Python, not SQL: the value is stripped, and `term` and `meaning` are compared with `str.lower()` as plain substrings. So `ÄPFEL` finds `Äpfel`, `%` and `_` match literally, `ß` isn't treated as `ss`, and it works the same on any database. The list is sorted newest first, by `created_at` and then `id`, both descending.
 - `GET /api/entries/{id}` takes the ID as a string and only looks up canonical decimal IDs that fit in a 64-bit signed integer. Anything else (`01`, `+1`, `abc`, ...) is a 404, never a 422.
+- `PUT /api/entries/{id}` replaces every editable field: an omitted optional field becomes null, and an omitted meaning makes the entry incomplete. Server-owned fields in the body (`id`, timestamps, schedule) and unknown fields are ignored, not checked. `updated_at` is set to "now"; `created_at` never changes. The schedule changes only through `schedule_after_edit` in `app/services/scheduling.py`, called with the stored and new meanings and the stored schedule before anything is modified, and its result is stored as is: the endpoint doesn't validate or repair stored values, so a complete entry stored without a schedule keeps it on a meaning change. Review events are kept on update. `PUT` and `DELETE` use the same canonical-ID rule as `GET` (404 otherwise), and `PUT` validates the body first, so an invalid body to an unknown ID is a 422.
