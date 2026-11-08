@@ -1,3 +1,4 @@
+import hashlib
 import os
 import tempfile
 from pathlib import Path
@@ -9,10 +10,32 @@ os.environ["VOCABKASTEN_DATABASE_PATH"] = str(Path(tempfile.mkdtemp()) / "import
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.config import Settings  # noqa: E402
+from app.config import DEFAULT_DATABASE_PATH, Settings  # noqa: E402
 from app.main import create_app  # noqa: E402
 
 ALLOWED_ORIGIN = "http://localhost:8080"
+
+
+def fingerprint(path: Path) -> tuple | None:
+    """What a file looks like on disk: None if missing, else size, modification time and content hash."""
+    if not path.exists():
+        return None
+    stat = path.stat()
+    return (stat.st_size, stat.st_mtime_ns, hashlib.sha256(path.read_bytes()).hexdigest())
+
+
+@pytest.fixture(scope="session", autouse=True)
+def development_database_is_untouched():
+    """Fail the run if any test created or changed the development database or its folder."""
+    folder_existed = DEFAULT_DATABASE_PATH.parent.exists()
+    before = fingerprint(DEFAULT_DATABASE_PATH)
+    yield
+    assert fingerprint(DEFAULT_DATABASE_PATH) == before, (
+        f"Tests created or changed the development database {DEFAULT_DATABASE_PATH}"
+    )
+    assert DEFAULT_DATABASE_PATH.parent.exists() == folder_existed, (
+        f"Tests created the development database folder {DEFAULT_DATABASE_PATH.parent}"
+    )
 
 
 @pytest.fixture

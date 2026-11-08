@@ -3,6 +3,7 @@ from sqlalchemy import text
 
 from app.config import BACKEND_DIR, DATABASE_PATH_ENV, DEFAULT_DATABASE_PATH, Settings
 from app.main import create_app
+from tests.conftest import fingerprint
 
 
 def test_foreign_keys_are_on_for_every_new_connection(client):
@@ -42,13 +43,14 @@ def test_database_path_defaults_to_backend_data_folder(monkeypatch):
 def test_database_path_comes_from_environment_and_default_file_is_not_created(monkeypatch, tmp_path):
     custom = tmp_path / "custom.db"
     monkeypatch.setenv(DATABASE_PATH_ENV, str(custom))
-    default_existed = DEFAULT_DATABASE_PATH.exists()
+    # Compare the whole file, so the test also catches writes when the default database already exists.
+    default_before = fingerprint(DEFAULT_DATABASE_PATH)
 
     with TestClient(create_app()):
         pass
 
     assert custom.is_file()
-    assert DEFAULT_DATABASE_PATH.exists() == default_existed
+    assert fingerprint(DEFAULT_DATABASE_PATH) == default_before
 
 
 def test_relative_database_path_is_resolved_against_backend_folder(monkeypatch):
