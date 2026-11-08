@@ -43,6 +43,28 @@
 - `uv` is required by `AGENTS.md` but is not installed in this Codespace (T03).
 - The root `.gitignore` will not cover SQLite files or Python build output (T03).
 
+### Owner observations, 2026-11-08
+
+The owner tried the app in the browser (`npm run dev`, still on the browser-storage mock until #10) and reported two things. Checked against the spec, the code and the tests. Neither is an MVP bug; both are proposed as follow-ups F4 to F6 below. No issues filed yet.
+
+**1. "The same word can be added as an entry more than once."** Confirmed, and intended.
+
+- Frontend: `createEntry` in `services/mock.ts` only rejects a blank term. The capture field in `routes/vocabulary.index.tsx` saves and shows "Saved “…”" with no check.
+- Backend: `POST /api/entries` (#5, PR #24) has no check either, and `test_same_term_twice_creates_two_entries` in `backend/tests/test_entries.py` pins that, as #5 requires ("Creating the same term twice creates two entries").
+- Spec: §6.1 says the learner decides what counts as one entry and the submitted text is kept as typed; §1 makes capture frictionless. Blocking or merging duplicates would break both: "die Bank" (bench) and "die Bank" (bank) are legitimately two entries.
+- Recommendation: a **non-blocking reminder**, never a block. The word is saved as usual; the success toast then says it is already in the collection, with a link to the existing entry. Post-MVP (F4).
+- What "similar" means, first version: the same term after trimming, collapsing inner spaces and ignoring case (with ß and ẞ as in #5's search), also when one side has a leading article (der, die, das): "Sehnsucht" and "die Sehnsucht" match. Not included: umlaut spellings ("Strasse"), which can follow once #23 lands; other forms ("Apfel" and "Äpfel"), typos, and similar meanings (spec §14, AI).
+- Shape: frontend only. After a save, call the existing `listEntries(search)` with the term without its article, then compare the results client-side with the rule above, excluding the entry just saved. No backend or `openapi.yaml` change. Build it after #10, so it is tested against the real search. If the check fails, the save still counts and no reminder is shown.
+
+**2. "Reviewing has to finish the whole round to count; leaving and coming back restarts the round."** Not what the code does. Each answer is saved at once; what restarts is the counter, and the practice round.
+
+- Each card is saved the moment Again or Remembered is pressed: `submit` in `routes/review.tsx` calls `services.submitReview` per card, which updates the schedule and records a review event (`services/mock.ts`). Nothing is saved at the end of the round. This matches spec §6.5: a review is complete when the outcome is submitted.
+- On return, the page loads the queue again (#1, merged in PR #16). Answered cards are no longer due, so only the remaining cards come back. But the counter starts again at "Card 1 of" the smaller total, and the "You reviewed N words" count starts from zero. Nothing says "1 reviewed earlier". That is most likely what looked like a restart.
+- Evidence: `src/test/review-queue.test.tsx` passes 10 of 10 (run 2026-11-08). "shows only the remaining cards after answering one and returning" goes from "Card 2 of 3" to "Card 1 of 2" with the second word; "shows nothing to review after finishing a session and returning" shows "Nothing to review right now".
+- A card that was revealed but not answered comes back on return ("still shows a card that was revealed but not answered"), as §6.5 requires.
+- Genuine gap: the "Review again" practice round is a snapshot of all complete words held only in the page (`frontend/AGENTS.md`). Leaving it drops it ("shows the due queue, not the practice cards, after leaving a practice round"); pressing "Review again" again starts from card 1 with every complete word, including the ones just practised. Those answers were saved too and changed the schedule, as #7 allows.
+- Recommendation: no bug fix. Post-MVP UX follow-ups F5 (show progress on return) and F6 (resume a practice round). Both build on #1's behaviour and belong after #10, so they use the backend's queue (#7) and review events.
+
 ## 2. Decisions needed
 
 The tasks below assume the recommended option. Changing a decision changes the tasks named.
@@ -84,8 +106,9 @@ Tasks are listed in implementation order. Issues were filed by priority, P0 firs
 | T15 | [#13](https://github.com/tingxuanwu/vocab-kasten/issues/13) | Remove Lovable leftovers | P1 | Frontend | T13 |
 | T16 | [#14](https://github.com/tingxuanwu/vocab-kasten/issues/14) | Project README | P1 | Docs | T13 |
 | T17 | [#15](https://github.com/tingxuanwu/vocab-kasten/issues/15) | Keep search results stable while typing | P2 | Frontend | T13 |
+| T20 | [#23](https://github.com/tingxuanwu/vocab-kasten/issues/23) | Search finds umlauts and ß from ae, oe, ue and ss | P2 | Backend | T07 |
 
-**Order, not dependency:** T18 comes after T06 and before T07. It only needs T05, but it changes `app/config.py`, `app/database.py` and `tests/conftest.py`, which T07 to T10 build on, so it goes in before the endpoints. T18 was filed after the others, so its ID is out of order in this table. T19 comes after T18 and before T09: it only needs T05, but T09 is the first task that writes the interval fields through the API, so the contract, schemas and database should reject invalid intervals by then. Its ID is out of order for the same reason.
+**Order, not dependency:** T18 comes after T06 and before T07. It only needs T05, but it changes `app/config.py`, `app/database.py` and `tests/conftest.py`, which T07 to T10 build on, so it goes in before the endpoints. T18 was filed after the others, so its ID is out of order in this table. T19 comes after T18 and before T09: it only needs T05, but T09 is the first task that writes the interval fields through the API, so the contract, schemas and database should reject invalid intervals by then. Its ID is out of order for the same reason. T20 only needs T07 and can go in any time after it. It was filed later as a follow-up from #5, so it is listed last.
 
 **Can run in parallel:** T02 at any time; T05 and T06; T08, T09, and T10; T12 alongside all backend work, because it builds against `openapi.yaml`.
 
@@ -96,6 +119,9 @@ Tasks are listed in implementation order. Issues were filed by priority, P0 firs
 | F1 | Replace `@lovable.dev/vite-tanstack-config` with a direct Vite and TanStack Start setup | Riskier than the MVP needs; the app builds with it today |
 | F2 | Adopt Alembic migrations | Required before anyone stores real data, such as the owner's own vocabulary, because `create_all` cannot change existing tables. See D2. |
 | F3 | Import words from browser `localStorage` into the database | Only worthwhile if someone has real data in the mock |
+| F4 | Remind, without blocking, when a captured word is already in the collection | Owner request, 2026-11-08. Spec §6.1 lets the learner decide what one entry is, so duplicates stay allowed. Frontend only, using the existing search; after #10, optionally #23 for umlaut spellings |
+| F5 | Show review progress when returning to Review, for example "2 reviewed today, 1 to go" | Answers are saved one by one, but the counter restarts at "Card 1 of" the remaining total, which reads as a restart. After #10; today's count can come from review events (#7) |
+| F6 | Resume a "Review again" practice round after leaving Review | Practice rounds are a page-only snapshot and start over from card 1. Not required by the spec. After #10 |
 
 Spec §4 lists the features excluded from the MVP, such as AI features and accounts. They are not repeated here.
 
@@ -659,34 +685,109 @@ Tests
 
 ## Goal
 
-`POST /entries`, `GET /entries`, and `GET /entries/{id}` behave as `openapi.yaml` specifies.
+`POST /api/entries`, `GET /api/entries` (list and search) and `GET /api/entries/{id}` behave as `openapi.yaml` specifies, using the #3 models and schemas and the #4 scheduling service. The app gets one clock dependency that endpoints use to read "now", and the tests get a `clock` fixture that controls it. #6 to #8 then reuse both.
 
 ## Acceptance criteria
 
-- [ ] Creating with only a `term` returns 201 with null `meaning`, `next_review_at`, and `interval_days`
-- [ ] Creating with a `meaning` returns a first review due one day later
-- [ ] A missing, empty, or whitespace-only `term` returns 422
-- [ ] `"  der Weg "` is returned exactly as submitted
-- [ ] A blank optional field is returned as null
-- [ ] Creating the same term twice creates two entries
-- [ ] The list includes incomplete entries, newest first
-- [ ] `?search=` with an empty or whitespace-only value returns everything
-- [ ] Search matches `term` or `meaning`, ignoring case
-- [ ] `?search=ÄPFEL` finds `Äpfel`
-- [ ] Getting an unknown ID returns 404, including a non-numeric ID such as `abc`, which must not return 422
-- [ ] Round-trip check from the real frontend origin: with the backend and the frontend dev server both running locally, a `fetch` from the frontend page's browser console that `POST`s `{"term": "Äpfel", "meaning": "apples"}` to `/api/entries`, then `GET`s `/api/entries`, succeeds without a CORS error and returns the entry with `Äpfel` unchanged and timestamps in ISO 8601 with a timezone. The issue comment records the commands and the response
+The clock (moved here from #3 and #4, `_docs/testing-guidelines.md` §6 and §7)
+
+- [ ] `app/clock.py` provides a FastAPI dependency, for example `get_now`, that returns the current time as a timezone-aware `datetime` in UTC (`tzinfo is datetime.UTC`). Endpoints get "now" only through this dependency
+- [ ] Only this module reads the real clock. `grep -rnE "datetime\.now|utcnow|date\.today|time\.time" backend/app/` finds exactly one line, in `app/clock.py`
+- [ ] A test calls the real dependency and checks that the result is UTC-aware and within a few seconds of `datetime.now(UTC)`
+- [ ] `tests/conftest.py` has a `clock` fixture. It starts at a fixed, timezone-aware time (for example `2026-01-10T12:00:00Z`), has a `now` attribute or method, and `advance(days=…)` moves it forward. `hours`, `minutes` and `seconds` work too, as in `timedelta`
+- [ ] The `client` fixture injects the `clock` fixture into the app (by `app.dependency_overrides` or through `create_app`), so no API test reads the real clock. A test that uses `client` and `clock` together controls the same time
+- [ ] A test creates an entry, calls `clock.advance(hours=1)`, creates another, and gets `created_at` values exactly one hour apart
+- [ ] `tests/conftest.py` has a `make_entry(**fields)` fixture that creates an entry through `POST /api/entries`, asserts 201 and returns the response JSON. #6 to #8 reuse it
+
+Create (`POST /api/entries`)
+
+- [ ] Creating with only `{"term": "die Sehnsucht"}` returns 201 with all 11 `VocabularyEntry` fields present: `meaning`, `explanation`, `example_sentence`, `example_translation`, `next_review_at` and `interval_days` are null, and `consecutive_remembered` is 0
+- [ ] `id` is a JSON string of decimal digits, such as `"1"`, not a number
+- [ ] `created_at` and `updated_at` both equal the clock's time exactly and are equal to each other. They are ISO 8601 strings with a timezone, for example `2026-01-10T12:00:00Z`
+- [ ] Creating with `{"term": "gemütlich", "meaning": "cosy"}` returns `interval_days` 1, `consecutive_remembered` 0 and `next_review_at` exactly `created_at` plus 24 hours. The schedule comes from `schedule_for_new_entry` in `app/services/scheduling.py`, and the endpoint doesn't compute intervals or dates itself
+- [ ] A `meaning` of `""`, `"   "` or a non-breaking space (U+00A0) is returned as null, and the entry is unscheduled (null `next_review_at` and `interval_days`)
+- [ ] `"  der Weg "` is returned exactly as submitted, spaces included. So is a meaning such as `" apples "`
+- [ ] Empty or whitespace-only `explanation`, `example_sentence` and `example_translation` are returned as null. Filled ones are returned exactly as submitted
+- [ ] The full example from `openapi.yaml` (`gemütlich` with meaning, example sentence and translation) is returned with every field unchanged, umlauts included
+- [ ] Creating the same term twice creates two entries with different IDs
+- [ ] Unknown fields are ignored, not rejected: a body that also contains `id: "999"`, `created_at: "2000-01-01T00:00:00Z"`, `interval_days: 30`, `next_review_at` and `consecutive_remembered: 5` returns 201 with the server's own values for those fields
+- [ ] The response has no required `Location` header, because `openapi.yaml` defines none. Tests don't assert one
+- [ ] The 201 response body equals the body of a later `GET /api/entries/{id}` for that ID, and the matching item in `GET /api/entries`
+
+Create: validation errors (422)
+
+- [ ] A missing `term`, `""`, `"   "` and `" "` each return 422. The body is FastAPI's default validation error (`HTTPValidationError` in `openapi.yaml`): `detail` is a list, and one item has `loc` `["body", "term"]` with a `msg` and a `type`
+- [ ] A `term` or `meaning` that isn't a string (`123`, `true`, `["a"]`) returns 422 naming that field
+- [ ] A missing body, a body that isn't valid JSON and a JSON array instead of an object each return 422, not 500
+- [ ] Length limits through the API, one parametrized case per field (`term` 100, `meaning` 250, `explanation` 1000, `example_sentence` 250, `example_translation` 250): a value of exactly the limit returns 201 and is stored unchanged. One character more returns 422 with a `detail` item whose `loc` is `["body", "<field>"]` and whose `type` is `string_too_long`
+- [ ] A term of 100 non-ASCII characters (for example 100 × `ä`) returns 201, so the limit counts characters, not bytes
+- [ ] After any 422, `GET /api/entries` shows that nothing was stored
+
+Get (`GET /api/entries/{id}`)
+
+- [ ] Getting the ID of an entry returns 200 with that entry, also when other entries exist
+- [ ] An unknown ID such as `999` returns 404 with the body `{"detail": "Entry not found"}`
+- [ ] IDs that aren't the canonical form of an existing ID return the same 404, never 422 or 500: `abc`, `0`, `-1`, `1.0`, `01`, `+1`, `1_0`, `%201` (a leading space), `١` (Arabic-Indic digit one) and `99999999999999999999` (too large for a 64-bit integer). One parametrized case each, with an entry `1` stored, so `01` and `+1` don't find it
+- [ ] The path parameter is declared as a string, so the generated OpenAPI schema shows `id` with `type: string`, as in `openapi.yaml`
+
+List (`GET /api/entries` without `search`)
+
+- [ ] An empty database returns 200 and `[]`
+- [ ] Complete and incomplete entries are both listed
+- [ ] The list is newest first by `created_at`. Entries with the same `created_at` (the clock wasn't advanced between them) are ordered by ID, highest first, so the entry created last comes first. The order is the same on repeated calls
+- [ ] Each item has the same 11 fields as a single `GET`
+
+Search (`GET /api/entries?search=…`)
+
+- [ ] `?search=`, `?search=%20%20` and a tab-only value return every entry, in the same order as no parameter
+- [ ] Search finds a substring of `term` or of `meaning`: `weg` finds `der Weg`, and `apple` finds the entry with meaning `apples`
+- [ ] Search ignores case: `SEHN` finds `die Sehnsucht`, and `ÄPFEL` and `äpfel` both find `Äpfel`
+- [ ] `STRAßE` and `STRAẞE` (capital sharp s, U+1E9E) find `die Straße`. `strasse` doesn't find it and `ß` doesn't find `Wasser`, because `ß` and `ss` aren't treated as equal
+- [ ] Leading and trailing whitespace in the search value is ignored, and inner spaces count: `%20der%20Weg%20` finds `der Weg`, and `r W` finds it too, but `derWeg` doesn't
+- [ ] Incomplete entries are found by their term
+- [ ] An entry whose meaning is null doesn't cause an error and isn't matched by its meaning
+- [ ] `explanation`, `example_sentence` and `example_translation` aren't searched: a word that appears only in an example sentence isn't found
+- [ ] `%` and `_` match literally: with entries `100%`, `a_b` and `ab`, `?search=%25` returns only `100%`, and `?search=_` returns only `a_b`. A backslash (`%5C`) and a single quote are also matched literally and don't cause an error
+- [ ] Search results are in the same newest-first order as the list
+- [ ] A search that matches nothing returns 200 and `[]`
+- [ ] An unknown query parameter, such as `?q=x`, is ignored and returns the full list
+
+Tests, docs and the round trip
+
+- [ ] The API tests are in `backend/tests/test_entries.py` and use the `client`, `clock` and `make_entry` fixtures (and `db` or `session_factory` where a test reads the database directly). Every test runs on its own temporary database, and the development-database guard in `tests/conftest.py` still passes
+- [ ] Each test asserts the status code and the response body, not only one of them (testing guidelines §3 and §8.3)
+- [ ] `uv run pytest` passes from `backend/`, including all existing tests from #2, #3, #4 and #19
+- [ ] `backend/README.md` Layout lists `app/clock.py`, the entries router in `app/api/` and `tests/test_entries.py`, and the tests section mentions the `clock` and `make_entry` fixtures
+- [ ] Round-trip check from the real frontend origin. Start the backend from `backend/` with a throwaway database, `VOCABKASTEN_DATABASE_URL=sqlite:////tmp/vocabkasten-roundtrip.db uv run uvicorn app.main:app --port 8000`, and with `VOCABKASTEN_CORS_ORIGINS` unset, so the default origin `http://localhost:8080` applies. Start the frontend dev server (`npm run dev` in `frontend/`) and open it at `http://localhost:8080`. From that page's browser console, a `fetch` that `POST`s `{"term": "Äpfel", "meaning": "apples"}` with `Content-Type: application/json` to `http://localhost:8000/api/entries`, followed by a `GET` of `http://localhost:8000/api/entries`, succeeds without a CORS error. The response contains the entry with `Äpfel` unchanged, `created_at` close to the real current time, and timestamps in ISO 8601 with a timezone. If the page is opened from a different origin, for example a forwarded Codespaces URL, set `VOCABKASTEN_CORS_ORIGINS` to that origin and record it. The issue comment records the commands, the origin and both responses
+- [ ] The issue comment includes the `_docs/testing-guidelines.md` §13 checklist, the §8.2 edge cases marked as tested or not applicable, and the output of the `grep` from the clock criterion
 
 ## Out of scope
 
-- Update and delete, moved to T08
-- Treating `ß` and `ss` as equal in search, which the spec does not require
-- Pagination and term length limits, which the frontend and spec do not call for
+- Update and delete, and what an edit does to `updated_at` and the schedule, moved to #6
+- The review queue and review submission, which are the first users of `is_due` and of `clock.advance(days=…)` across a due date, moved to #7
+- The dashboard, moved to #8
+- Rejecting zero or negative intervals in the contract, schemas and database, moved to #21. This task only stores what `schedule_for_new_entry` returns (1 or null)
+- The length-limit rules themselves (code points, counted before blank-to-null), which #3 defines and tests in `tests/test_schemas.py`. This task only checks that the API applies them. Showing the limits in the frontend is #10
+- Calling these endpoints from the frontend's HTTP client, moved to #9, and switching the UI to them, moved to #10
+- Comparing the whole generated schema with `openapi.yaml`, moved to #12
+- Pagination, which the frontend and spec don't call for. The list returns every entry
+- Not planned: treating composed and decomposed Unicode as equal (user decision, 2026-11-08)
+- Matching `ae`/`oe`/`ue`/`ss` to umlauts and `ß`, moved to #23
+- Searching in SQL, for example through a lowercased search column. Not needed for a single learner's collection, and it would need a schema change (decision D2)
 
 ## Constraints
 
-- Stay inside `backend/`, with pytest API tests against an isolated database
-- SQLite's `LOWER()` and `LIKE` only fold ASCII, so they are not sufficient for search
-- Keep the path parameter a string
+- Stay inside `backend/`: the router in `app/api/` (for example `app/api/entries.py`, included in `api_router`), the clock in `app/clock.py`, fixtures in `tests/conftest.py`, tests in `tests/test_entries.py` and `README.md`. Don't change `openapi.yaml`, `app/models/`, `app/schemas/` or `app/services/scheduling.py`. If one of them looks wrong, say so in the issue comment instead
+- Use the #3 schemas as they are: `EntryInput` for the request body and `VocabularyEntry` as the response model. Don't return ORM objects directly (spec §9), and don't configure `EntryInput` to forbid extra fields
+- Use `schedule_for_new_entry(meaning, now)` from #4 for the new entry's schedule, with the `now` from the clock dependency. Read "now" once per request, so `created_at`, `updated_at` and `next_review_at` come from the same instant
+- Get the session through `get_db` from `app/database.py`, and get the database only from the app's settings, so `VOCABKASTEN_DATABASE_URL` (#19) decides which database is used
+- Search must work the same on any database (#19). Don't use SQLite's `LOWER()` or `LIKE`, which only fold ASCII, or PostgreSQL's `ILIKE`. Filter in Python: strip the search value with `str.strip()`, compare with `str.lower()` on both sides and use a plain substring test. That also makes `%` and `_` literal without escaping. Use `lower()`, not `casefold()`, which would make `ß` equal `ss`
+- Sort by `created_at` descending, then `id` descending. Sorting in SQL is fine, because it doesn't depend on the dialect
+- Keep the path parameter a string (`id: str`). Look an entry up only if the value is canonical decimal digits (no sign, no leading zero, no spaces, ASCII digits only) and fits in a 64-bit signed integer; otherwise return 404 without querying. Don't use `int` in the path signature, which makes FastAPI return 422
+- Return 404 with `HTTPException(status_code=404, detail="Entry not found")`, which gives the `Error` shape in `openapi.yaml`. Use FastAPI's default 422 handler unchanged
+- Return 201 from `POST`. No `Location` header is needed
+- Tests follow `_docs/testing-guidelines.md`: a real temporary SQLite database, no mocking of the database or the scheduling service, no time-freezing library and no patching of `datetime`. Names describe the behaviour, for example `test_search_ignores_case_for_umlauts`. Use German test data with umlauts and ß
+- Don't add dependencies
 
 ### T08: Update and delete entries ([#6](https://github.com/tingxuanwu/vocab-kasten/issues/6))
 
@@ -1008,6 +1109,98 @@ Typing in search does not flash a loading state or send a request for every keys
 - Use TanStack Query features already in the project; do not add a library
 - This was found by reading the code, so confirm it in the browser first
 
+### T20: Search finds umlauts and ß from ae, oe, ue and ss ([#23](https://github.com/tingxuanwu/vocab-kasten/issues/23))
+
+**Priority:** P2. **Depends on:** T07.
+
+Learners without a German keyboard usually type `ae`, `oe`, `ue` and `ss` instead of `ä`, `ö`, `ü` and `ß`. Today (#5) search compares with `str.lower()` only, so `Aepfel` doesn't find `Äpfel` and `strasse` doesn't find `Straße`. This task changes matching only. #5's criterion "`strasse` doesn't find `die Straße` and `ß` doesn't find `Wasser`" is intentionally superseded by this issue (user decision, 2026-11-08).
+
+## Goal
+
+`GET /api/entries?search=…` treats `ä`/`ae`, `ö`/`oe`, `ü`/`ue` and `ß`/`ss` as equal, in any case and in both directions, by folding the search value and the stored `term` and `meaning` the same way before the substring test. Stored text is never changed, and every other search rule from #5 stays as it is.
+
+## Acceptance criteria
+
+The rule
+
+- [ ] Search folds the search value and each entry's `term` and `meaning` with the same function, in this order: `str.strip()` (search value only, as in #5), then `str.lower()`, then replace `ä` with `ae`, `ö` with `oe`, `ü` with `ue` and `ß` with `ss`. An entry matches if the folded value is a substring of the folded `term` or of the folded `meaning`
+- [ ] The folding is one small function (for example `fold_for_search(text: str) -> str` in the entries router or a `app/services/` module) with unit tests of its own: `fold_for_search("Äpfel") == "aepfel"`, `fold_for_search("STRAẞE") == "strasse"`, `fold_for_search("Müll") == "muell"`, `fold_for_search("Öl") == "oel"`, `fold_for_search("der Weg") == "der weg"`
+
+ASCII replacements find umlauts and ß
+
+- [ ] `Aepfel`, `aepfel` and `AEPFEL` each find `Äpfel`
+- [ ] `strasse`, `STRASSE` and `Strasse` each find `die Straße`
+- [ ] `Muell` finds `der Müll`, and `oel` finds `das Öl`
+- [ ] Partial values work across the replacement: `aepf` finds `Äpfel`, `stras` and `strass` find `die Straße`, and `mue` finds `der Müll`
+
+Umlauts and ß find ASCII spellings (the other direction)
+
+- [ ] `Äpfel` and `äpfel` find an entry the learner saved as `Aepfel`
+- [ ] `Straße` and `ß` find an entry saved as `Strasse`
+- [ ] `Müll` finds an entry saved as `Muell`
+
+Mixed spellings and case
+
+- [ ] `Straße`, `STRAßE`, `STRAẞE` (capital sharp s, U+1E9E), `strasse` and `straße` each find `die Straße`, and each returns the same results
+- [ ] A value that mixes both spellings, such as `Straße der Aepfel`, finds an entry with term `Strasse der Äpfel`
+- [ ] `ÄPFEL` and `äpfel` still find `Äpfel`, and `SEHN` still finds `die Sehnsucht` (the #5 case rules still hold)
+
+Broader matches that come with the rule (accepted, not bugs)
+
+- [ ] With entries `die Maße` and `die Masse`, `masse` finds both, and `Maße` finds both too
+- [ ] `ß` finds `das Wasser`, because `ß` folds to `ss`
+- [ ] `ue` finds the naturally spelled `das Feuer`, `neue` and `die Quelle`, and `ü` finds them too, because they contain `ue`
+- [ ] `ä` finds `Michael` and `ö` finds `der Poet`, because they contain `ae` and `oe`
+- [ ] A single letter also matches its umlaut: `a` finds `Äpfel` and `u` finds `der Müll`
+- [ ] These cases are tested as accepted behaviour, with test names that say so (for example `test_search_umlaut_folding_also_matches_natural_ue`), so a later change to the rule has to change a test on purpose
+
+Meaning field
+
+- [ ] The same folding applies to `meaning`, although meanings are in English (spec §2): an entry with meaning `blue` is found by `ü`, and an entry with meaning `Zürich` is found by `zuerich`
+
+Stored text is unchanged
+
+- [ ] An entry created as `Äpfel` with meaning `apples` is returned by a folded search with `term` exactly `Äpfel`. An entry created as `Aepfel` is returned with `term` exactly `Aepfel`. The search response items equal the `GET /api/entries/{id}` body for the same entry
+- [ ] No new column or table: `app/models/` is unchanged, and nothing folded is written to the database
+
+The #5 rules still hold
+
+- [ ] Leading and trailing whitespace is ignored and inner spaces count: `%20Aepfel%20` finds `Äpfel`, and `strasse` doesn't find an entry `Stra sse`
+- [ ] `?search=`, `?search=%20%20` and a tab-only value still return every entry
+- [ ] `%` and `_` still match literally (`?search=%25` returns only `100%`, `?search=_` returns only `a_b`), and a backslash or single quote doesn't cause an error
+- [ ] Incomplete entries are found by their folded term: an entry `die Straße` with no meaning is found by `strasse`. An entry whose meaning is null doesn't cause an error
+- [ ] `explanation`, `example_sentence` and `example_translation` still aren't searched: `strasse` doesn't find an entry whose only `Straße` is in its example sentence
+- [ ] Results are still newest first by `created_at`, then `id`. With `Äpfel` created before `Aepfel`, `aepfel` returns `Aepfel` first and `Äpfel` second
+- [ ] A value that matches nothing after folding, such as `xyz`, returns 200 and `[]`
+
+Supersession, tests and docs
+
+- [ ] The #5 tests that assert `strasse` doesn't find `die Straße` and `ß` doesn't find `Wasser` are replaced by the tests above (not left failing or skipped). The `test_entries.py` search tests that don't involve these four letters are unchanged and pass
+- [ ] The `openapi.yaml` description of the `search` parameter says that `ä`/`ae`, `ö`/`oe`, `ü`/`ue` and `ß`/`ss` are treated as equal in both directions, with `Aepfel` finds `Äpfel` and `strasse` finds `Straße` as examples. Only that description text changes
+- [ ] The search line in `backend/README.md` no longer says `ß` isn't treated as `ss`, and describes the folding instead
+- [ ] `uv run pytest` passes from `backend/`, including all existing tests
+- [ ] The issue comment includes the `_docs/testing-guidelines.md` §13 checklist and the §8.2 Unicode and search wildcard edge cases marked as tested
+
+## Out of scope
+
+- The frontend mock search in `frontend/src/services/mock.ts`. It keeps its current behaviour and is replaced by the backend in #10, which then gets this matching for free
+- Keeping search results stable while typing, moved to #15
+- Treating composed and decomposed Unicode as equal (`A` + U+0308 and `Ä`). Not planned (user decision, 2026-11-08). So a term saved with a decomposed `ä` isn't found by `aepfel`; that's accepted
+- Folding other accents, for example `cafe` finding `Café` or `e` finding `é`. Not requested; only the four German replacements are in this decision. No follow-up filed
+- Ranking exact spellings above folded matches. Results keep the #5 newest-first order
+- Searching in SQL or adding a folded search column (decision D2, #19)
+- Changing what is saved: the term and meaning are never rewritten to either spelling (spec §6.1)
+
+## Constraints
+
+- Stay inside `backend/`: the search code in `app/api/entries.py` (or a small helper module in `app/services/` that it calls), tests in `tests/test_entries.py` (and a unit test file for the folding function if it lives in `app/services/`), `README.md`, plus the `search` parameter description in `openapi.yaml`. Don't change `app/models/`, `app/schemas/`, `app/clock.py` or the scheduling service
+- Keep filtering in Python, so it works the same on SQLite and PostgreSQL (#19). Don't use SQL `LOWER()`, `LIKE`, `ILIKE`, collations or database extensions
+- Use `str.lower()` followed by the four replacements. Don't use `str.casefold()`, `unicodedata` normalization or a transliteration library, which change more than the four letters this issue covers
+- Apply the same fold to the search value, `term` and `meaning`, so both directions work with one rule
+- Don't change the response, the status codes or the order of results
+- Tests follow `_docs/testing-guidelines.md`: real temporary SQLite database through the `client`, `clock` and `make_entry` fixtures, assert status code and body, behaviour-describing names, German test data
+- Don't add dependencies
+
 ## 5. GitHub Issues
 
 Done on 2026-11-08: the backlog and decisions D1–D5 were approved, and issues #1–#15 were filed in priority order, P0 first. Each issue is labeled with its priority and area.
@@ -1016,5 +1209,7 @@ Not filed yet:
 
 - T04 (CI) and T14 (Playwright), deferred by the owner for now
 - F1–F3, follow-ups outside the MVP
+
+Filed later: #23 (T20) on 2026-11-08, a follow-up from #5 approved by the owner.
 
 Groomed by the PM so far: #1 (T02). Once an issue is groomed, the issue is the source of truth; its section here is kept in sync.

@@ -50,19 +50,29 @@ uv run pytest
 
 Each test uses its own temporary database, so the tests never create or change the development database.
 
+Fixtures in `tests/conftest.py`:
+
+- `client`: a `TestClient` for an app on the test's temporary database, with its clock replaced by `clock`.
+- `clock`: the time the app sees. It starts at `2026-01-10T12:00:00Z` (`clock.now`) and only changes when a test calls `clock.advance(days=…, hours=…, minutes=…, seconds=…)`, so no API test reads the real clock.
+- `make_entry(**fields)`: creates an entry through `POST /api/entries`, asserts 201 and returns the response JSON.
+- `db` and `session_factory`: sessions on the same temporary database, for reading it directly.
+
 ## Layout
 
 ```
 app/
   main.py       app factory: CORS, startup, /api router
+  clock.py      get_now dependency: the only place that reads the real clock (UTC)
   config.py     settings from environment variables, database URL checks, ConfigurationError
   database.py   engine, SQLite-only setup (foreign keys, file folder), sessions, get_db dependency
   models/       SQLAlchemy models: vocabulary_entries and review_events, UTC timestamp column type
   schemas/      Pydantic request and response schemas, named after the openapi.yaml components
   services/     scheduling rules (scheduling.py): complete, due, intervals; pure, `now` passed in
   api/          routers, one module per resource (#5 to #8)
+    entries.py  POST, GET /api/entries (list and search) and GET /api/entries/{id}
 tests/
-  conftest.py   settings, client, session_factory and db fixtures with a temporary database
+  conftest.py   settings, client, clock, make_entry, session_factory and db fixtures with a temporary database
+  test_entries.py  create, get, list and search entries through the API
   test_database.py  database URL, startup errors, SQLite setup
   test_models.py   tables, constraints, cascade deletes, text and timestamps
   test_schemas.py  validation, JSON output and the match with openapi.yaml
@@ -79,4 +89,6 @@ tests/
 - Timestamps are stored as UTC and read back as timezone-aware UTC values. Saving a timestamp without timezone information raises an error.
 - `review_events.result` has a database `CHECK` constraint allowing only `again` and `remembered`.
 - `EntryInput` limits the editable text fields (`term` 100, `meaning` 250, `explanation` 1000, `example_sentence` 250, `example_translation` 250 characters), defined once in `app/schemas/entry.py` as `MAX_LENGTHS` and counted on the value as submitted, before blank-to-null. The database columns themselves have no length limit.
-- The models don't set `created_at`, `updated_at` or any scheduling values; the caller does (#4 to #8).
+- The models don't set `created_at`, `updated_at` or any scheduling values; the caller does (#4 to #8). The entries endpoints read "now" once per request from `get_now` in `app/clock.py`.
+- Search (`GET /api/entries?search=…`) filters in Python, not SQL: the value is stripped, and `term` and `meaning` are compared with `str.lower()` as plain substrings. So `ÄPFEL` finds `Äpfel`, `%` and `_` match literally, `ß` isn't treated as `ss`, and it works the same on any database. The list is sorted newest first, by `created_at` and then `id`, both descending.
+- `GET /api/entries/{id}` takes the ID as a string and only looks up canonical decimal IDs that fit in a 64-bit signed integer. Anything else (`01`, `+1`, `abc`, ...) is a 404, never a 422.

@@ -1,6 +1,7 @@
 import hashlib
 import os
 import tempfile
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 # Safety net, set before anything imports app.main: the module-level `app` must never
@@ -14,11 +15,14 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from sqlalchemy.orm import Session, sessionmaker  # noqa: E402
 
+from app.clock import get_now  # noqa: E402
 from app.config import DEFAULT_DATABASE_PATH, Settings  # noqa: E402
 from app.database import init_db, make_engine, make_session_factory  # noqa: E402
 from app.main import create_app  # noqa: E402
 
 ALLOWED_ORIGIN = "http://localhost:8080"
+
+CLOCK_START = datetime(2026, 1, 10, 12, 0, 0, tzinfo=UTC)
 
 
 def fingerprint(path: Path) -> tuple | None:
@@ -58,11 +62,50 @@ def settings(database_path: Path) -> Settings:
     return Settings(database_url=sqlite_url(database_path), cors_origins=[ALLOWED_ORIGIN])
 
 
+class Clock:
+    """A controllable clock for tests. `now` stays fixed until `advance` moves it forward."""
+
+    def __init__(self, start: datetime = CLOCK_START) -> None:
+        self.now = start
+
+    def advance(self, **delta: float) -> datetime:
+        """Move forward by a `timedelta(**delta)`, for example `advance(days=1, hours=2)`."""
+        step = timedelta(**delta)
+        if step < timedelta(0):
+            raise ValueError("The clock only moves forward")
+        self.now += step
+        return self.now
+
+    def __call__(self) -> datetime:
+        return self.now
+
+
 @pytest.fixture
-def client(settings: Settings):
+def clock() -> Clock:
+    """Starts at 2026-01-10T12:00:00Z. The `client` fixture's app reads its time from here."""
+    return Clock()
+
+
+@pytest.fixture
+def client(settings: Settings, clock: Clock):
+    app = create_app(settings)
+    # Every endpoint reads "now" through get_now, so no API test sees the real clock.
+    app.dependency_overrides[get_now] = clock
     # The context manager runs the app's startup, so the temporary database is created.
-    with TestClient(create_app(settings)) as test_client:
+    with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def make_entry(client: TestClient):
+    """Create an entry through POST /api/entries and return the response JSON."""
+
+    def _make_entry(**fields) -> dict:
+        response = client.post("/api/entries", json=fields)
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    return _make_entry
 
 
 @pytest.fixture
