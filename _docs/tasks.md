@@ -178,32 +178,62 @@ Existing behavior is kept:
 
 ## Goal
 
-An engineer can install and start an empty FastAPI app backed by SQLite, and run its tests against an isolated database.
+An engineer can install and start an empty FastAPI app that's backed by a SQLite file and laid out in the modules that #3 to #8 will fill in. They can also run its tests against an isolated database.
 
 ## Acceptance criteria
 
-- [ ] `uv sync` then `uv run uvicorn app.main:app --port 8000` starts the server from `backend/`
-- [ ] `http://localhost:8000/docs` shows the API documentation
-- [ ] `uv run pytest` passes with at least one smoke test and never touches the development database
-- [ ] A test confirms `PRAGMA foreign_keys` is on for every new connection
-- [ ] The database location is configurable by environment variable
-- [ ] Allowed CORS origins are configurable by environment variable, and a request from an allowed origin receives CORS headers for `PUT` and `DELETE`
-- [ ] After running the app and tests, `git status` shows no database files, `.venv`, or `__pycache__`
+Setup and running
+
+- [ ] On a machine without `uv`, following the steps in `backend/README.md` installs it. Then `uv sync` succeeds from `backend/`
+- [ ] `uv run uvicorn app.main:app --port 8000`, run from `backend/`, starts the server
+- [ ] `http://localhost:8000/docs` shows the API documentation, and `http://localhost:8000/openapi.json` returns the generated schema
+- [ ] `GET http://localhost:8000/api/does-not-exist` returns 404 with a JSON body
+
+Database
+
+- [ ] With no database environment variable set, starting the app creates the SQLite file at the default location documented in `backend/README.md`, including any missing parent folder
+- [ ] With the environment variable set to another path, the app uses that file and doesn't create the default one
+- [ ] Starting the app twice in a row against the same file succeeds both times
+- [ ] A test opens two separate connections and confirms `PRAGMA foreign_keys` returns 1 on each
+
+CORS
+
+- [ ] A preflight `OPTIONS` request from an allowed origin, asking for `PUT` or `DELETE` with a `Content-Type` header, receives matching `Access-Control-Allow-*` headers
+- [ ] A request from an origin that isn't on the list receives no `Access-Control-Allow-Origin` header
+- [ ] Allowed origins come from an environment variable holding a comma-separated list. Spaces around commas are ignored, and if the variable isn't set, the default is the frontend dev server origin documented in `backend/README.md`
+
+Tests and repository hygiene
+
+- [ ] `uv run pytest` passes, with at least one smoke test that loads `/openapi.json` through FastAPI's `TestClient`
+- [ ] Tests use a temporary database for each test. Running `uv run pytest` neither creates nor changes the development database file
+- [ ] After running the app and the tests, `git status` shows no database files, `.venv`, `__pycache__` or `.pytest_cache`
 
 ## Out of scope
 
-- Tables and endpoints, moved to T05 through T10
-- CI, moved to T04
+- Tables, Pydantic schemas and `create_all` for real tables, moved to #3
+- Scheduling logic, moved to #4
+- Entry, review and dashboard endpoints, moved to #5 through #8
+- CI, moved to T04 (GitHub Actions CI, deferred, see [backlog](https://github.com/tingxuanwu/vocab-kasten/blob/main/_docs/tasks.md))
+- Demo or seed data. The database starts empty ([D4](https://github.com/tingxuanwu/vocab-kasten/blob/main/_docs/tasks.md#2-decisions-needed)). The frontend keeps showing its own mock data until #10
+- An in-memory store. Spec §4 and §10 require SQLite persistence
+- Authentication, accounts and password hashing, excluded from the MVP by spec §4. `openapi.yaml` sets `security: []`
 - Docker and cloud deployment, excluded by spec §4 and §10
 
 ## Constraints
 
 - Stay inside `backend/` and the root `.gitignore`
 - Use `uv` with `pyproject.toml`, as `AGENTS.md` requires, rather than the `requirements.txt` shown in spec §11
-- Install `uv` first, because it is not in this Codespace
-- Use FastAPI, Pydantic, SQLAlchemy, and pytest (spec §10)
-- Serve API routes under `/api`
-- Do not add endpoints that are not in `openapi.yaml`
+- Use FastAPI, Pydantic, SQLAlchemy, and pytest (spec §10). Add `httpx` as a dev dependency, because `TestClient` needs it
+- Module layout, following spec §11. Create only what this task uses, and leave the rest to the issues named:
+  - `app/main.py` creates the app, adds CORS, and includes the API router under `/api`
+  - `app/config.py` reads the database path and allowed origins from environment variables
+  - `app/database.py` sets up the engine and sessions, turns on foreign keys for every connection, and provides a `get_db` dependency that tests can override
+  - `app/api/` holds one router module per resource, filled in by #5 to #8
+  - `app/models/` is filled in by #3, `app/schemas/` by #3, and `app/services/` by #4
+  - `tests/conftest.py` provides the temporary-database `client` fixture described in `_docs/testing-guidelines.md` §3
+- Services use the SQLAlchemy session directly. Don't add a separate repository or store layer (spec §15: no premature abstraction)
+- Do not add endpoints that are not in `openapi.yaml`, including a health check
+- Follow `_docs/testing-guidelines.md`
 
 ### T04: GitHub Actions CI (deferred, no issue yet)
 
@@ -316,6 +346,7 @@ The scheduling rules exist as a pure, tested backend service with no database or
 - [ ] Search matches `term` or `meaning`, ignoring case
 - [ ] `?search=ÄPFEL` finds `Äpfel`
 - [ ] Getting an unknown ID returns 404, including a non-numeric ID such as `abc`, which must not return 422
+- [ ] Round-trip check from the real frontend origin: with the backend and the frontend dev server both running locally, a `fetch` from the frontend page's browser console that `POST`s `{"term": "Äpfel", "meaning": "apples"}` to `/api/entries`, then `GET`s `/api/entries`, succeeds without a CORS error and returns the entry with `Äpfel` unchanged and timestamps in ISO 8601 with a timezone. The issue comment records the commands and the response
 
 ## Out of scope
 
