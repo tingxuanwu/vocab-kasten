@@ -1,0 +1,339 @@
+# Issue #3: Pydantic schemas for the shapes in openapi.yaml. Most of these need no database;
+# the ORM round-trip tests use the `db` fixture because they read real stored values.
+import datetime as dt
+from datetime import UTC, datetime, timedelta
+
+import pytest
+import yaml
+from pydantic import BaseModel, ValidationError
+
+from app import schemas
+from app.config import BACKEND_DIR
+from app.models import ReviewEvent as ReviewEventRow
+from app.models import VocabularyEntry as VocabularyEntryRow
+from app.schemas import (
+    DailyActivity,
+    DashboardStats,
+    EntryInput,
+    ReviewEvent,
+    ReviewInput,
+    ReviewResult,
+    VocabularyEntry,
+)
+
+T0 = datetime(2026, 11, 1, 9, 30, tzinfo=UTC)
+OPTIONAL_FIELDS = ["meaning", "explanation", "example_sentence", "example_translation"]
+OPENAPI = yaml.safe_load((BACKEND_DIR.parent / "openapi.yaml").read_text())["components"]["schemas"]
+
+
+def error_fields(exc: pytest.ExceptionInfo[ValidationError]) -> set[str]:
+    return {err["loc"][0] for err in exc.value.errors()}
+
+
+def entry_json(**overrides) -> dict:
+    values = {
+        "id": 42,
+        "term": "die Sehnsucht",
+        "meaning": None,
+        "explanation": None,
+        "example_sentence": None,
+        "example_translation": None,
+        "created_at": T0,
+        "updated_at": T0,
+        "next_review_at": None,
+        "interval_days": None,
+        "consecutive_remembered": 0,
+    } | overrides
+    return values
+
+
+def week(start=dt.date(2026, 11, 1), days=7) -> list[dict]:
+    return [{"date": start + timedelta(days=i), "count": 0} for i in range(days)]
+
+
+# EntryInput
+
+
+def test_entry_input_with_only_a_term_is_valid_and_optional_fields_are_null():
+    parsed = EntryInput.model_validate({"term": "die Sehnsucht"})
+
+    assert parsed.term == "die Sehnsucht"
+    assert [getattr(parsed, f) for f in OPTIONAL_FIELDS] == [None, None, None, None]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{}, {"term": None}, {"term": ""}, {"term": "   "}, {"term": "\t\n"}, {"term": " "}],
+    ids=["missing", "null", "empty", "spaces", "tab-newline", "non-breaking-space"],
+)
+def test_entry_input_rejects_a_missing_or_blank_term(body):
+    with pytest.raises(ValidationError) as exc:
+        EntryInput.model_validate(body)
+
+    assert error_fields(exc) == {"term"}
+
+
+@pytest.mark.parametrize("field", ["term", "meaning"])
+def test_entry_input_rejects_a_non_string_instead_of_converting_it(field):
+    body = {"term": "Äpfel", field: 123}
+
+    with pytest.raises(ValidationError) as exc:
+        EntryInput.model_validate(body)
+
+    assert error_fields(exc) == {field}
+
+
+def test_entry_input_rejects_a_non_string_in_json_too():
+    with pytest.raises(ValidationError) as exc:
+        EntryInput.model_validate_json('{"term": "Äpfel", "meaning": 123}')
+
+    assert error_fields(exc) == {"meaning"}
+
+
+@pytest.mark.parametrize("term", ["  der Weg ", "Äpfel", "die Straße", "Feierabend machen"])
+def test_entry_input_keeps_the_term_exactly_as_submitted(term):
+    assert EntryInput.model_validate({"term": term}).term == term
+
+
+@pytest.mark.parametrize("field", OPTIONAL_FIELDS)
+@pytest.mark.parametrize("value", ["missing", None, "", "   ", "\t\n", " "])
+def test_entry_input_turns_a_blank_optional_field_into_null(field, value):
+    body = {"term": "Äpfel"}
+    if value != "missing":
+        body[field] = value
+
+    assert getattr(EntryInput.model_validate(body), field) is None
+
+
+@pytest.mark.parametrize("field", OPTIONAL_FIELDS)
+def test_entry_input_keeps_surrounding_spaces_of_an_optional_field_with_text(field):
+    parsed = EntryInput.model_validate({"term": "Äpfel", field: " apples "})
+
+    assert getattr(parsed, field) == " apples "
+
+
+def test_entry_input_ignores_the_extra_fields_the_edit_form_sends():
+    body = {
+        "id": "42",
+        "term": "gemütlich",
+        "meaning": "cosy",
+        "explanation": None,
+        "example_sentence": "Das Café ist sehr gemütlich.",
+        "example_translation": "The café is very cosy.",
+        "created_at": "2026-11-01T09:30:00Z",
+        "updated_at": "2026-11-01T09:30:00Z",
+        "next_review_at": "2026-11-02T09:30:00Z",
+        "interval_days": 1,
+        "consecutive_remembered": 0,
+        "foo": "bar",
+    }
+
+    parsed = EntryInput.model_validate(body)
+
+    assert parsed.model_dump() == {
+        "term": "gemütlich",
+        "meaning": "cosy",
+        "explanation": None,
+        "example_sentence": "Das Café ist sehr gemütlich.",
+        "example_translation": "The café is very cosy.",
+    }
+
+
+# ReviewInput
+
+
+@pytest.mark.parametrize("result", ["again", "remembered"])
+def test_review_input_accepts_both_results(result):
+    assert ReviewInput.model_validate({"result": result}).result == ReviewResult(result)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{}, {"result": None}, {"result": "Remembered"}, {"result": "maybe"}, {"result": ""}],
+    ids=["missing", "null", "capitalised", "maybe", "empty"],
+)
+def test_review_input_rejects_anything_else(body):
+    with pytest.raises(ValidationError) as exc:
+        ReviewInput.model_validate(body)
+
+    assert error_fields(exc) == {"result"}
+
+
+# Response schemas, built from ORM objects
+
+
+def test_vocabulary_entry_is_built_from_a_stored_entry(db, session_factory):
+    row = VocabularyEntryRow(
+        term="die Sehnsucht",
+        meaning="longing, yearning",
+        created_at=T0,
+        updated_at=T0,
+        next_review_at=T0 + timedelta(days=1),
+        interval_days=1,
+    )
+    db.add(row)
+    db.commit()
+
+    with session_factory() as fresh:
+        out = VocabularyEntry.model_validate(fresh.get(VocabularyEntryRow, row.id)).model_dump(mode="json")
+
+    assert out == {
+        "id": str(row.id),
+        "term": "die Sehnsucht",
+        "meaning": "longing, yearning",
+        "explanation": None,
+        "example_sentence": None,
+        "example_translation": None,
+        "created_at": "2026-11-01T09:30:00Z",
+        "updated_at": "2026-11-01T09:30:00Z",
+        "next_review_at": "2026-11-02T09:30:00Z",
+        "interval_days": 1,
+        "consecutive_remembered": 0,
+    }
+
+
+def test_review_event_is_built_from_a_stored_event(db, session_factory):
+    entry = VocabularyEntryRow(term="Äpfel", meaning="apples", created_at=T0, updated_at=T0)
+    db.add(entry)
+    db.commit()
+    row = ReviewEventRow(
+        vocabulary_entry_id=entry.id,
+        reviewed_at=T0,
+        result="remembered",
+        previous_interval_days=None,
+        next_interval_days=3,
+    )
+    db.add(row)
+    db.commit()
+
+    with session_factory() as fresh:
+        out = ReviewEvent.model_validate(fresh.get(ReviewEventRow, row.id)).model_dump(mode="json")
+
+    assert out == {
+        "id": str(row.id),
+        "vocabulary_entry_id": str(entry.id),
+        "reviewed_at": "2026-11-01T09:30:00Z",
+        "result": "remembered",
+        "previous_interval_days": None,
+        "next_interval_days": 3,
+    }
+
+
+def test_ids_serialize_as_strings():
+    entry = VocabularyEntry.model_validate(entry_json(id=1)).model_dump(mode="json")
+    event = ReviewEvent.model_validate(
+        {
+            "id": 7,
+            "vocabulary_entry_id": 1,
+            "reviewed_at": T0,
+            "result": "again",
+            "previous_interval_days": 3,
+            "next_interval_days": 1,
+        }
+    ).model_dump(mode="json")
+
+    assert entry["id"] == "1"
+    assert (event["id"], event["vocabulary_entry_id"]) == ("7", "1")
+
+
+def test_all_entry_fields_are_present_with_nulls_kept():
+    out = VocabularyEntry.model_validate(entry_json()).model_dump(mode="json")
+
+    assert set(out) == set(OPENAPI["VocabularyEntry"]["required"])
+    assert out["meaning"] is None and out["next_review_at"] is None and out["interval_days"] is None
+
+
+def test_response_timestamps_must_have_a_timezone():
+    with pytest.raises(ValidationError) as exc:
+        VocabularyEntry.model_validate(entry_json(created_at=datetime(2026, 11, 1, 9, 30)))
+
+    assert error_fields(exc) == {"created_at"}
+
+
+def test_negative_consecutive_remembered_is_rejected():
+    with pytest.raises(ValidationError) as exc:
+        VocabularyEntry.model_validate(entry_json(consecutive_remembered=-1))
+
+    assert error_fields(exc) == {"consecutive_remembered"}
+
+
+# Dashboard
+
+
+def test_dashboard_stats_accepts_seven_days_and_dates_serialize_as_yyyy_mm_dd():
+    stats = DashboardStats.model_validate({"total_entries": 5, "reviewed_this_week": 2, "weekly_activity": week()})
+
+    out = stats.model_dump(mode="json")
+
+    assert [d["date"] for d in out["weekly_activity"]] == [f"2026-11-0{i}" for i in range(1, 8)]
+
+
+@pytest.mark.parametrize("days", [6, 8])
+def test_dashboard_stats_rejects_other_than_seven_days(days):
+    with pytest.raises(ValidationError) as exc:
+        DashboardStats.model_validate({"total_entries": 0, "reviewed_this_week": 0, "weekly_activity": week(days=days)})
+
+    assert error_fields(exc) == {"weekly_activity"}
+
+
+@pytest.mark.parametrize("field", ["total_entries", "reviewed_this_week"])
+def test_dashboard_stats_rejects_negative_counts(field):
+    body = {"total_entries": 0, "reviewed_this_week": 0, "weekly_activity": week()} | {field: -1}
+
+    with pytest.raises(ValidationError) as exc:
+        DashboardStats.model_validate(body)
+
+    assert error_fields(exc) == {field}
+
+
+def test_daily_activity_rejects_a_negative_count():
+    with pytest.raises(ValidationError) as exc:
+        DailyActivity.model_validate({"date": "2026-11-01", "count": -1})
+
+    assert error_fields(exc) == {"count"}
+
+
+# Matching openapi.yaml
+
+SCHEMA_CLASSES = [EntryInput, ReviewInput, VocabularyEntry, ReviewEvent, DashboardStats, DailyActivity]
+
+
+def test_schema_classes_are_named_after_the_openapi_components():
+    exported = set(schemas.__all__)
+
+    assert exported == {
+        "EntryInput",
+        "ReviewInput",
+        "ReviewResult",
+        "VocabularyEntry",
+        "ReviewEvent",
+        "DashboardStats",
+        "DailyActivity",
+    }
+    assert exported <= set(OPENAPI)
+    for name in exported:
+        assert getattr(schemas, name).__name__ == name
+
+
+def test_review_result_values_match_openapi():
+    assert [r.value for r in ReviewResult] == OPENAPI["ReviewResult"]["enum"]
+
+
+def is_nullable(prop: dict) -> bool:
+    """True if a JSON Schema property allows null, in either OpenAPI 3.1 or Pydantic style."""
+    types = prop.get("type", [])
+    if isinstance(types, str):
+        types = [types]
+    return "null" in types or any(is_nullable(option) for option in prop.get("anyOf", []))
+
+
+@pytest.mark.parametrize("model", SCHEMA_CLASSES, ids=lambda m: m.__name__)
+def test_required_and_nullable_fields_match_openapi(model: type[BaseModel]):
+    expected = OPENAPI[model.__name__]
+    generated = model.model_json_schema()
+
+    assert set(generated["properties"]) == set(expected["properties"])
+    assert set(generated.get("required", [])) == set(expected.get("required", []))
+    nullable = {name for name, prop in generated["properties"].items() if is_nullable(prop)}
+    expected_nullable = {name for name, prop in expected["properties"].items() if is_nullable(prop)}
+    assert nullable == expected_nullable

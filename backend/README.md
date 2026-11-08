@@ -53,9 +53,21 @@ app/
   main.py       app factory: CORS, startup, /api router
   config.py     settings from environment variables
   database.py   engine, foreign keys, sessions, get_db dependency
+  models/       SQLAlchemy models: vocabulary_entries and review_events, UTC timestamp column type
+  schemas/      Pydantic request and response schemas, named after the openapi.yaml components
   api/          routers, one module per resource (#5 to #8)
 tests/
-  conftest.py   settings and client fixtures with a temporary database
+  conftest.py   settings, client, session_factory and db fixtures with a temporary database
+  test_models.py   tables, constraints, cascade deletes, text and timestamps
+  test_schemas.py  validation, JSON output and the match with openapi.yaml
 ```
 
-`app/models/` and `app/schemas/` arrive with #3, and `app/services/` with #4.
+`app/services/` arrives with #4.
+
+## Data model notes
+
+- Deleting an entry deletes its review events. The foreign key has `ON DELETE CASCADE`, so this also happens for deletes that bypass the ORM, and it depends on the `PRAGMA foreign_keys=ON` listener in `database.py`.
+- IDs are integers that are never reused (`AUTOINCREMENT`, which makes SQLite add its own `sqlite_sequence` table). The schemas turn them into strings for the API.
+- Timestamps are stored as UTC and read back as timezone-aware UTC values. Saving a timestamp without timezone information raises an error.
+- `review_events.result` has a database `CHECK` constraint allowing only `again` and `remembered`.
+- The models don't set `created_at`, `updated_at` or any scheduling values; the caller does (#4 to #8).
