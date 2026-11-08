@@ -43,6 +43,28 @@
 - `uv` is required by `AGENTS.md` but is not installed in this Codespace (T03).
 - The root `.gitignore` will not cover SQLite files or Python build output (T03).
 
+### Owner observations, 2026-11-08
+
+The owner tried the app in the browser (`npm run dev`, still on the browser-storage mock until #10) and reported two things. Checked against the spec, the code and the tests. Neither is an MVP bug; both are proposed as follow-ups F4 to F6 below. No issues filed yet.
+
+**1. "The same word can be added as an entry more than once."** Confirmed, and intended.
+
+- Frontend: `createEntry` in `services/mock.ts` only rejects a blank term. The capture field in `routes/vocabulary.index.tsx` saves and shows "Saved “…”" with no check.
+- Backend: `POST /api/entries` (#5, PR #24) has no check either, and `test_same_term_twice_creates_two_entries` in `backend/tests/test_entries.py` pins that, as #5 requires ("Creating the same term twice creates two entries").
+- Spec: §6.1 says the learner decides what counts as one entry and the submitted text is kept as typed; §1 makes capture frictionless. Blocking or merging duplicates would break both: "die Bank" (bench) and "die Bank" (bank) are legitimately two entries.
+- Recommendation: a **non-blocking reminder**, never a block. The word is saved as usual; the success toast then says it is already in the collection, with a link to the existing entry. Post-MVP (F4).
+- What "similar" means, first version: the same term after trimming, collapsing inner spaces and ignoring case (with ß and ẞ as in #5's search), also when one side has a leading article (der, die, das): "Sehnsucht" and "die Sehnsucht" match. Not included: umlaut spellings ("Strasse"), which can follow once #23 lands; other forms ("Apfel" and "Äpfel"), typos, and similar meanings (spec §14, AI).
+- Shape: frontend only. After a save, call the existing `listEntries(search)` with the term without its article, then compare the results client-side with the rule above, excluding the entry just saved. No backend or `openapi.yaml` change. Build it after #10, so it is tested against the real search. If the check fails, the save still counts and no reminder is shown.
+
+**2. "Reviewing has to finish the whole round to count; leaving and coming back restarts the round."** Not what the code does. Each answer is saved at once; what restarts is the counter, and the practice round.
+
+- Each card is saved the moment Again or Remembered is pressed: `submit` in `routes/review.tsx` calls `services.submitReview` per card, which updates the schedule and records a review event (`services/mock.ts`). Nothing is saved at the end of the round. This matches spec §6.5: a review is complete when the outcome is submitted.
+- On return, the page loads the queue again (#1, merged in PR #16). Answered cards are no longer due, so only the remaining cards come back. But the counter starts again at "Card 1 of" the smaller total, and the "You reviewed N words" count starts from zero. Nothing says "1 reviewed earlier". That is most likely what looked like a restart.
+- Evidence: `src/test/review-queue.test.tsx` passes 10 of 10 (run 2026-11-08). "shows only the remaining cards after answering one and returning" goes from "Card 2 of 3" to "Card 1 of 2" with the second word; "shows nothing to review after finishing a session and returning" shows "Nothing to review right now".
+- A card that was revealed but not answered comes back on return ("still shows a card that was revealed but not answered"), as §6.5 requires.
+- Genuine gap: the "Review again" practice round is a snapshot of all complete words held only in the page (`frontend/AGENTS.md`). Leaving it drops it ("shows the due queue, not the practice cards, after leaving a practice round"); pressing "Review again" again starts from card 1 with every complete word, including the ones just practised. Those answers were saved too and changed the schedule, as #7 allows.
+- Recommendation: no bug fix. Post-MVP UX follow-ups F5 (show progress on return) and F6 (resume a practice round). Both build on #1's behaviour and belong after #10, so they use the backend's queue (#7) and review events.
+
 ## 2. Decisions needed
 
 The tasks below assume the recommended option. Changing a decision changes the tasks named.
@@ -97,6 +119,9 @@ Tasks are listed in implementation order. Issues were filed by priority, P0 firs
 | F1 | Replace `@lovable.dev/vite-tanstack-config` with a direct Vite and TanStack Start setup | Riskier than the MVP needs; the app builds with it today |
 | F2 | Adopt Alembic migrations | Required before anyone stores real data, such as the owner's own vocabulary, because `create_all` cannot change existing tables. See D2. |
 | F3 | Import words from browser `localStorage` into the database | Only worthwhile if someone has real data in the mock |
+| F4 | Remind, without blocking, when a captured word is already in the collection | Owner request, 2026-11-08. Spec §6.1 lets the learner decide what one entry is, so duplicates stay allowed. Frontend only, using the existing search; after #10, optionally #23 for umlaut spellings |
+| F5 | Show review progress when returning to Review, for example "2 reviewed today, 1 to go" | Answers are saved one by one, but the counter restarts at "Card 1 of" the remaining total, which reads as a restart. After #10; today's count can come from review events (#7) |
+| F6 | Resume a "Review again" practice round after leaving Review | Practice rounds are a page-only snapshot and start over from card 1. Not required by the spec. After #10 |
 
 Spec §4 lists the features excluded from the MVP, such as AI features and accounts. They are not repeated here.
 
