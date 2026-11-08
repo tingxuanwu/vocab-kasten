@@ -72,6 +72,7 @@ Tasks are listed in implementation order. Issues were filed by priority, P0 firs
 | T05 | [#3](https://github.com/tingxuanwu/vocab-kasten/issues/3) | Database models and API schemas | P0 | Backend | T03 |
 | T06 | [#4](https://github.com/tingxuanwu/vocab-kasten/issues/4) | Scheduling service | P0 | Backend | T03 |
 | T18 | [#19](https://github.com/tingxuanwu/vocab-kasten/issues/19) | Configure the database with a connection URL | P1 | Backend | T05 |
+| T19 | [#21](https://github.com/tingxuanwu/vocab-kasten/issues/21) | Reject zero and negative intervals in the contract, schemas and database | P1 | Backend | T05 |
 | T07 | [#5](https://github.com/tingxuanwu/vocab-kasten/issues/5) | Create, get, list, and search entries | P0 | Backend | T05, T06 |
 | T08 | [#6](https://github.com/tingxuanwu/vocab-kasten/issues/6) | Update and delete entries | P0 | Backend | T07 |
 | T09 | [#7](https://github.com/tingxuanwu/vocab-kasten/issues/7) | Review queue, submission, and events | P0 | Backend | T07 |
@@ -84,7 +85,7 @@ Tasks are listed in implementation order. Issues were filed by priority, P0 firs
 | T16 | [#14](https://github.com/tingxuanwu/vocab-kasten/issues/14) | Project README | P1 | Docs | T13 |
 | T17 | [#15](https://github.com/tingxuanwu/vocab-kasten/issues/15) | Keep search results stable while typing | P2 | Frontend | T13 |
 
-**Order, not dependency:** T18 comes after T06 and before T07. It only needs T05, but it changes `app/config.py`, `app/database.py` and `tests/conftest.py`, which T07 to T10 build on, so it goes in before the endpoints. T18 was filed after the others, so its ID is out of order in this table.
+**Order, not dependency:** T18 comes after T06 and before T07. It only needs T05, but it changes `app/config.py`, `app/database.py` and `tests/conftest.py`, which T07 to T10 build on, so it goes in before the endpoints. T18 was filed after the others, so its ID is out of order in this table. T19 comes after T18 and before T09: it only needs T05, but T09 is the first task that writes the interval fields through the API, so the contract, schemas and database should reject invalid intervals by then. Its ID is out of order for the same reason.
 
 **Can run in parallel:** T02 at any time; T05 and T06; T08, T09, and T10; T12 alongside all backend work, because it builds against `openapi.yaml`.
 
@@ -479,7 +480,7 @@ Tests and docs
 - Reading, saving or committing anything: calling the service from `POST /entries` (#5), `PUT /entries/{id}` (#6) and the review submission and queue (#7), storing the review event, saving the schedule and event in one transaction, and mapping `IncompleteEntryError` to 409 (#7)
 - Filtering and sorting the review queue in SQL. #7 may filter in the database, but must give the same answer as `is_due` (complete, `next_review_at` at or before now)
 - A controllable `clock` fixture and an app-level clock dependency (`_docs/testing-guidelines.md` §6). This service takes `now` as an argument, so its tests need no fixture. Moved to #5, the first task whose endpoints need "now"
-- Database or Pydantic constraints that reject negative or zero intervals in `interval_days`, `previous_interval_days` and `next_interval_days`. `openapi.yaml` has no `minimum` for them and #4 doesn't change the contract or #3's models. Follow-up to be filed: give those fields `minimum: 1` in `openapi.yaml`, `ge=1` in the schemas and a `CHECK` in the models
+- Database or Pydantic constraints that reject negative or zero intervals in `interval_days`, `previous_interval_days` and `next_interval_days`. `openapi.yaml` has no `minimum` for them and #4 doesn't change the contract or #3's models. Moved to [#21](https://github.com/tingxuanwu/vocab-kasten/issues/21): give those fields `minimum: 1` in `openapi.yaml`, `ge=1` in the schemas and a `CHECK` in the models
 - Database URL configuration, moved to #19. This task doesn't touch `app/config.py`, `app/database.py` or `tests/conftest.py`
 - Removing the frontend copy of the rules in `frontend/src/services/scheduler.ts`, which goes away when the frontend uses the backend (#10)
 - Adaptive or configurable intervals, ease factors and daily limits, excluded by spec §4 and §6.6
@@ -543,12 +544,13 @@ Database-specific code is confined to SQLite
 
 Tests and the development-database guard
 
-- [ ] `uv run pytest` passes from `backend/`, including all existing tests from #2 and #3
+- [ ] `uv run pytest` passes from `backend/`, including all existing tests from #2, #3 and #4. `tests/test_scheduling.py` needs no database and isn't changed
 - [ ] The import guard at the top of `tests/conftest.py` sets `VOCABKASTEN_DATABASE_URL` to a temporary SQLite file and removes `VOCABKASTEN_DATABASE_PATH` from the environment, so a developer who still has the old variable set can run the tests
 - [ ] The session-scoped `development_database_is_untouched` guard still checks `backend/data/vocabkasten.db` and its folder, and still passes. Running `uv run pytest` neither creates nor changes the development database
 - [ ] `tests/test_app.py::test_module_level_app_does_not_use_the_development_database_during_tests` checks the module-level app's resolved database URL against the default URL instead of `database_path`
 - [ ] The `settings`, `client`, `session_factory` and `db` fixtures in `tests/conftest.py` build a `sqlite:///` URL to the test's `tmp_path` file. Tests that inspect the file directly with `sqlite3` (`table_names` in `tests/test_models.py`) keep using that path
 - [ ] The env-var tests in `tests/test_database.py` (`test_database_path_defaults_to_backend_data_folder`, `test_database_path_comes_from_environment_and_default_file_is_not_created`, `test_relative_database_path_is_resolved_against_backend_folder`) are rewritten for the URL: default, value from the environment, relative path resolution. The subprocess test in `tests/test_models.py` (`test_app_startup_creates_the_tables_without_the_test_importing_the_models`) sets `VOCABKASTEN_DATABASE_URL` instead of the old variable
+- [ ] Every test that builds `Settings(database_path=…)` builds `Settings(database_url=…)` instead: the `settings` fixture in `tests/conftest.py`, `test_startup_creates_the_database_file_and_missing_parent_folders` and `test_starting_twice_against_the_same_file_succeeds` in `tests/test_database.py`, and the subprocess script and `test_a_database_file_without_tables_gets_both_tables_on_the_next_start` in `tests/test_models.py`. `grep -rn "Settings(database_path" backend/` finds nothing
 - [ ] No test needs a PostgreSQL server, a network connection or a new dependency. The missing-driver test relies on `psycopg` not being installed and fails with a clear message if it ever is
 
 Docs and repository hygiene
@@ -565,10 +567,12 @@ Docs and repository hygiene
 - Connection pool tuning, timeouts, retries and SSL options for server databases. They can be passed as URL query parameters, which this task keeps, but nothing is tuned or tested
 - Reading settings from a `.env` file. The app keeps reading only the process environment
 - Changing the CORS setting (`VOCABKASTEN_CORS_ORIGINS`) or any endpoint
+- `CHECK` constraints on the interval and count columns, moved to #21, which comes after this task. This task adds no constraints to the models
 
 ## Constraints
 
 - Stay inside `backend/`. Change `.gitignore` only if the default database location changes (it shouldn't)
+- Don't change `app/schemas/`, `app/services/` or `tests/test_scheduling.py` (from #4)
 - Don't add dependencies. Use SQLAlchemy's own URL handling (`sqlalchemy.engine.make_url`, `URL.set(database=…)`, `URL.render_as_string(hide_password=True)`) rather than parsing the string by hand
 - `app/config.py` reads and resolves the URL and owns the configuration error class. `Settings` exposes the resolved URL as `database_url` and no longer has a `database_path` field. Keep a constant for the default SQLite file path, because the test guard uses it
 - `app/database.py` owns the per-dialect setup: the foreign-key listener and creating the file's folder, both only for SQLite. Check the dialect from the URL or `engine.dialect.name`, not by string matching on the raw value
@@ -577,6 +581,77 @@ Docs and repository hygiene
 - Don't add an allow-list of dialects: any database SQLAlchemy can load with an installed driver is accepted, and the README says only SQLite is supported and tested
 - Don't connect to the database while reading the configuration. The first connection happens in `init_db` at startup, as today
 - Follow `_docs/testing-guidelines.md`: real temporary SQLite databases, never a mocked database, tests named after the behaviour, and the §13 checklist in the issue comment
+
+### T19: Reject zero and negative intervals in the contract, schemas and database ([#21](https://github.com/tingxuanwu/vocab-kasten/issues/21))
+
+**Priority:** P1. **Depends on:** T05. **Order:** implement after T18 and before T09. Follow-up from T06 (#4), whose Out of scope moved it here. T09 (#7) is the first task that writes these fields through the API.
+
+## Goal
+
+An interval of 0 days or less can't be described by the contract, returned by the API or stored in the database. `interval_days`, `previous_interval_days` and `next_interval_days` are at least 1 in `openapi.yaml`, in the Pydantic response schemas and as a `CHECK` constraint in the database, with null still allowed where the field is nullable. `consecutive_remembered` gets the matching database `CHECK` (at least 0), which `openapi.yaml` and the schema already have. Today only the scheduling service from #4 guards against these values.
+
+## Acceptance criteria
+
+Contract (`openapi.yaml`)
+
+- [ ] `VocabularyEntry.interval_days` has `minimum: 1` and stays `type: [integer, 'null']`
+- [ ] `ReviewEvent.previous_interval_days` has `minimum: 1` and stays `type: [integer, 'null']`
+- [ ] `ReviewEvent.next_interval_days` has `minimum: 1` and stays `type: integer`
+- [ ] `VocabularyEntry.consecutive_remembered` keeps `minimum: 0`. Nothing else in `openapi.yaml` changes, and the examples (`interval_days: 1`) stay valid
+
+Pydantic schemas (`app/schemas/`)
+
+- [ ] `VocabularyEntry.interval_days`, `ReviewEvent.previous_interval_days` and `ReviewEvent.next_interval_days` use `ge=1`, through one shared type in `app/schemas/types.py` (for example `PositiveDays = Annotated[int, Field(ge=1)]`, next to `NonNegativeInt`), so the three can't drift apart
+- [ ] For each of the three fields, 1 is accepted, and 0 and -1 are rejected with a `ValidationError` that names only that field. Tested with `pytest.mark.parametrize`, so each field and value is its own case
+- [ ] `interval_days` null and `previous_interval_days` null are still accepted. `next_interval_days` null is still rejected
+- [ ] A review event for the first review of a new entry (`previous_interval_days` 1, `next_interval_days` 3) and one with `previous_interval_days` null both still validate
+- [ ] `consecutive_remembered` keeps `ge=0`: 0 is accepted and -1 rejected (the existing #3 test still passes)
+- [ ] `EntryInput` is unchanged. It still ignores the extra fields the edit form sends, so a body with `interval_days: 0` or `consecutive_remembered: -1` is accepted and those values are dropped, not rejected with 422
+- [ ] `model_json_schema()` shows `minimum: 1` for the three fields: on the integer option inside `anyOf` for the nullable two, directly for `next_interval_days`, and `minimum: 0` for `consecutive_remembered`
+
+Contract match (extends the #3 test in `tests/test_schemas.py`)
+
+- [ ] A test compares `minimum` for every property of `VocabularyEntry`, `ReviewEvent`, `DashboardStats` and `DailyActivity` between `openapi.yaml` and `model_json_schema()`, looking inside `anyOf` for nullable fields. It fails if either side has a `minimum` the other doesn't, or a different value
+- [ ] `test_required_and_nullable_fields_match_openapi` still passes unchanged, so the nullable fields stay nullable on both sides
+
+Database (`app/models/`)
+
+- [ ] `vocabulary_entries` has a named `CHECK` constraint so `interval_days` is null or at least 1, and a second one so `consecutive_remembered` is at least 0
+- [ ] `review_events` has a named `CHECK` constraint so `previous_interval_days` is null or at least 1, and one so `next_interval_days` is at least 1. The existing `NOT NULL` on `next_interval_days` and the `result` check stay
+- [ ] The constraint names follow one pattern, such as `ck_vocabulary_entries_interval_days_positive`, and each appears in the table's SQL in `sqlite_master` after startup on a new database file
+- [ ] Inserting through raw SQL (`text("INSERT ...")`, which bypasses the ORM and Pydantic) with `interval_days` 0 or -1, `previous_interval_days` 0 or -1, `next_interval_days` 0 or -1, or `consecutive_remembered` -1 raises `IntegrityError` matching `CHECK constraint failed`, and nothing is stored. One parametrized case per column and value
+- [ ] A raw SQL `UPDATE` that sets a stored entry's `interval_days` to 0 is rejected the same way, and the stored value is unchanged when read back in a new session
+- [ ] Saving through the ORM with `interval_days=0` raises `IntegrityError` on commit, and the entry isn't stored
+- [ ] Interval 1 and `consecutive_remembered` 0 are stored and read back unchanged. Null `interval_days` (an incomplete entry) and null `previous_interval_days` are still stored and read back as null. The existing #3 tests for these (`test_new_entry_without_consecutive_remembered_stores_zero_and_allows_nulls`, `test_review_event_previous_interval_can_be_null`) still pass unchanged
+- [ ] A new entry saved without `consecutive_remembered` still gets 0 from the server default and passes its check
+
+Scheduling service and existing databases
+
+- [ ] The guards in `app/services/scheduling.py` from #4 stay as they are: a stored interval of 0 or less, or a negative count, still raises `ValueError`. They now protect against old database files that were created before these checks existed
+- [ ] `backend/README.md` "Data model notes" lists the new checks. It says a database file created before this change keeps the old tables without the checks, because `create_all` never alters an existing table (decision D2), and that the fix during the MVP is to delete the development database file (`backend/data/vocabkasten.db` by default) and restart. It links follow-up F2 (Alembic) in `_docs/tasks.md` as the way this is handled once real data is kept
+- [ ] Starting the app on a database file that already has the #3 tables without the checks still succeeds (nothing is altered and no error is raised). A test checks this by creating the old tables with raw SQL first
+
+Tests
+
+- [ ] New model tests are in `tests/test_models.py` and new schema tests in `tests/test_schemas.py`, named after the behaviour, for example `test_zero_interval_is_rejected_by_the_database`
+- [ ] `uv run pytest` passes from `backend/`, including all existing tests from #2, #3, #4 and #19, and the development-database guard in `tests/conftest.py` still passes
+- [ ] The issue comment includes the `_docs/testing-guidelines.md` §13 checklist and the `CREATE TABLE` SQL of both tables from `sqlite_master` on a new database
+
+## Out of scope
+
+- An upper limit such as `maximum: 30`. The allowed values (1, 3, 7, 14, 30) are a scheduling rule owned by `app/services/scheduling.py` (#4, spec §6.6). Putting them in the contract or the database would mean changing three places whenever the table changes. No follow-up is filed
+- Migrating existing database files. `create_all` never alters tables (decision D2); a reset is the MVP answer, and Alembic is follow-up F2 in [`_docs/tasks.md`](https://github.com/tingxuanwu/vocab-kasten/blob/main/_docs/tasks.md#follow-ups-not-mvp)
+- Any endpoint, and turning an `IntegrityError` into an HTTP response. The endpoints that write these fields (#5, #6, #7) only store values from the scheduling service, so a violation is a bug and a 500 is the right result
+- Frontend changes. `frontend/src/types` and `scheduler.ts` don't validate the intervals; the frontend moves to the backend in #10
+- Checks on other columns (timestamps, text lengths, `next_review_at` being set whenever `interval_days` is). Not part of this task, and not needed for the MVP
+
+## Constraints
+
+- Change only `openapi.yaml`, `backend/app/schemas/types.py`, `backend/app/schemas/entry.py`, `backend/app/schemas/review.py`, `backend/app/models/vocabulary_entry.py`, `backend/app/models/review_event.py`, `backend/README.md`, `backend/tests/test_models.py` and `backend/tests/test_schemas.py`. Don't change `app/services/`, `app/config.py`, `app/database.py`, `app/main.py` or `tests/conftest.py`
+- Use SQLAlchemy `CheckConstraint` in `__table_args__` with explicit names, written in portable SQL (`interval_days IS NULL OR interval_days >= 1`, no SQLite functions), keeping the dialect options already there (`sqlite_autoincrement`). Don't use ORM `@validates` hooks instead: the database itself must reject the value, also for raw SQL
+- Don't change column types, nullability or defaults
+- No new dependencies
+- Follow `_docs/testing-guidelines.md`: real temporary SQLite databases from the `db` and `session_factory` fixtures, never a mocked database, `parametrize` for the field and value combinations, and the §8.1 and §8.2 rules for boundary values (1 accepted; 0 and -1 rejected)
 
 ### T07: Create, get, list, and search entries ([#5](https://github.com/tingxuanwu/vocab-kasten/issues/5))
 
