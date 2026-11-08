@@ -659,34 +659,109 @@ Tests
 
 ## Goal
 
-`POST /entries`, `GET /entries`, and `GET /entries/{id}` behave as `openapi.yaml` specifies.
+`POST /api/entries`, `GET /api/entries` (list and search) and `GET /api/entries/{id}` behave as `openapi.yaml` specifies, using the #3 models and schemas and the #4 scheduling service. The app gets one clock dependency that endpoints use to read "now", and the tests get a `clock` fixture that controls it. #6 to #8 then reuse both.
 
 ## Acceptance criteria
 
-- [ ] Creating with only a `term` returns 201 with null `meaning`, `next_review_at`, and `interval_days`
-- [ ] Creating with a `meaning` returns a first review due one day later
-- [ ] A missing, empty, or whitespace-only `term` returns 422
-- [ ] `"  der Weg "` is returned exactly as submitted
-- [ ] A blank optional field is returned as null
-- [ ] Creating the same term twice creates two entries
-- [ ] The list includes incomplete entries, newest first
-- [ ] `?search=` with an empty or whitespace-only value returns everything
-- [ ] Search matches `term` or `meaning`, ignoring case
-- [ ] `?search=ÄPFEL` finds `Äpfel`
-- [ ] Getting an unknown ID returns 404, including a non-numeric ID such as `abc`, which must not return 422
-- [ ] Round-trip check from the real frontend origin: with the backend and the frontend dev server both running locally, a `fetch` from the frontend page's browser console that `POST`s `{"term": "Äpfel", "meaning": "apples"}` to `/api/entries`, then `GET`s `/api/entries`, succeeds without a CORS error and returns the entry with `Äpfel` unchanged and timestamps in ISO 8601 with a timezone. The issue comment records the commands and the response
+The clock (moved here from #3 and #4, `_docs/testing-guidelines.md` §6 and §7)
+
+- [ ] `app/clock.py` provides a FastAPI dependency, for example `get_now`, that returns the current time as a timezone-aware `datetime` in UTC (`tzinfo is datetime.UTC`). Endpoints get "now" only through this dependency
+- [ ] Only this module reads the real clock. `grep -rnE "datetime\.now|utcnow|date\.today|time\.time" backend/app/` finds exactly one line, in `app/clock.py`
+- [ ] A test calls the real dependency and checks that the result is UTC-aware and within a few seconds of `datetime.now(UTC)`
+- [ ] `tests/conftest.py` has a `clock` fixture. It starts at a fixed, timezone-aware time (for example `2026-01-10T12:00:00Z`), has a `now` attribute or method, and `advance(days=…)` moves it forward. `hours`, `minutes` and `seconds` work too, as in `timedelta`
+- [ ] The `client` fixture injects the `clock` fixture into the app (by `app.dependency_overrides` or through `create_app`), so no API test reads the real clock. A test that uses `client` and `clock` together controls the same time
+- [ ] A test creates an entry, calls `clock.advance(hours=1)`, creates another, and gets `created_at` values exactly one hour apart
+- [ ] `tests/conftest.py` has a `make_entry(**fields)` fixture that creates an entry through `POST /api/entries`, asserts 201 and returns the response JSON. #6 to #8 reuse it
+
+Create (`POST /api/entries`)
+
+- [ ] Creating with only `{"term": "die Sehnsucht"}` returns 201 with all 11 `VocabularyEntry` fields present: `meaning`, `explanation`, `example_sentence`, `example_translation`, `next_review_at` and `interval_days` are null, and `consecutive_remembered` is 0
+- [ ] `id` is a JSON string of decimal digits, such as `"1"`, not a number
+- [ ] `created_at` and `updated_at` both equal the clock's time exactly and are equal to each other. They are ISO 8601 strings with a timezone, for example `2026-01-10T12:00:00Z`
+- [ ] Creating with `{"term": "gemütlich", "meaning": "cosy"}` returns `interval_days` 1, `consecutive_remembered` 0 and `next_review_at` exactly `created_at` plus 24 hours. The schedule comes from `schedule_for_new_entry` in `app/services/scheduling.py`, and the endpoint doesn't compute intervals or dates itself
+- [ ] A `meaning` of `""`, `"   "` or a non-breaking space (U+00A0) is returned as null, and the entry is unscheduled (null `next_review_at` and `interval_days`)
+- [ ] `"  der Weg "` is returned exactly as submitted, spaces included. So is a meaning such as `" apples "`
+- [ ] Empty or whitespace-only `explanation`, `example_sentence` and `example_translation` are returned as null. Filled ones are returned exactly as submitted
+- [ ] The full example from `openapi.yaml` (`gemütlich` with meaning, example sentence and translation) is returned with every field unchanged, umlauts included
+- [ ] Creating the same term twice creates two entries with different IDs
+- [ ] Unknown fields are ignored, not rejected: a body that also contains `id: "999"`, `created_at: "2000-01-01T00:00:00Z"`, `interval_days: 30`, `next_review_at` and `consecutive_remembered: 5` returns 201 with the server's own values for those fields
+- [ ] The response has no required `Location` header, because `openapi.yaml` defines none. Tests don't assert one
+- [ ] The 201 response body equals the body of a later `GET /api/entries/{id}` for that ID, and the matching item in `GET /api/entries`
+
+Create: validation errors (422)
+
+- [ ] A missing `term`, `""`, `"   "` and `" "` each return 422. The body is FastAPI's default validation error (`HTTPValidationError` in `openapi.yaml`): `detail` is a list, and one item has `loc` `["body", "term"]` with a `msg` and a `type`
+- [ ] A `term` or `meaning` that isn't a string (`123`, `true`, `["a"]`) returns 422 naming that field
+- [ ] A missing body, a body that isn't valid JSON and a JSON array instead of an object each return 422, not 500
+- [ ] Length limits through the API, one parametrized case per field (`term` 100, `meaning` 250, `explanation` 1000, `example_sentence` 250, `example_translation` 250): a value of exactly the limit returns 201 and is stored unchanged. One character more returns 422 with a `detail` item whose `loc` is `["body", "<field>"]` and whose `type` is `string_too_long`
+- [ ] A term of 100 non-ASCII characters (for example 100 × `ä`) returns 201, so the limit counts characters, not bytes
+- [ ] After any 422, `GET /api/entries` shows that nothing was stored
+
+Get (`GET /api/entries/{id}`)
+
+- [ ] Getting the ID of an entry returns 200 with that entry, also when other entries exist
+- [ ] An unknown ID such as `999` returns 404 with the body `{"detail": "Entry not found"}`
+- [ ] IDs that aren't the canonical form of an existing ID return the same 404, never 422 or 500: `abc`, `0`, `-1`, `1.0`, `01`, `+1`, `1_0`, `%201` (a leading space), `١` (Arabic-Indic digit one) and `99999999999999999999` (too large for a 64-bit integer). One parametrized case each, with an entry `1` stored, so `01` and `+1` don't find it
+- [ ] The path parameter is declared as a string, so the generated OpenAPI schema shows `id` with `type: string`, as in `openapi.yaml`
+
+List (`GET /api/entries` without `search`)
+
+- [ ] An empty database returns 200 and `[]`
+- [ ] Complete and incomplete entries are both listed
+- [ ] The list is newest first by `created_at`. Entries with the same `created_at` (the clock wasn't advanced between them) are ordered by ID, highest first, so the entry created last comes first. The order is the same on repeated calls
+- [ ] Each item has the same 11 fields as a single `GET`
+
+Search (`GET /api/entries?search=…`)
+
+- [ ] `?search=`, `?search=%20%20` and a tab-only value return every entry, in the same order as no parameter
+- [ ] Search finds a substring of `term` or of `meaning`: `weg` finds `der Weg`, and `apple` finds the entry with meaning `apples`
+- [ ] Search ignores case: `SEHN` finds `die Sehnsucht`, and `ÄPFEL` and `äpfel` both find `Äpfel`
+- [ ] `STRAßE` and `STRAẞE` (capital sharp s, U+1E9E) find `die Straße`. `strasse` doesn't find it and `ß` doesn't find `Wasser`, because `ß` and `ss` aren't treated as equal
+- [ ] Leading and trailing whitespace in the search value is ignored, and inner spaces count: `%20der%20Weg%20` finds `der Weg`, and `r W` finds it too, but `derWeg` doesn't
+- [ ] Incomplete entries are found by their term
+- [ ] An entry whose meaning is null doesn't cause an error and isn't matched by its meaning
+- [ ] `explanation`, `example_sentence` and `example_translation` aren't searched: a word that appears only in an example sentence isn't found
+- [ ] `%` and `_` match literally: with entries `100%`, `a_b` and `ab`, `?search=%25` returns only `100%`, and `?search=_` returns only `a_b`. A backslash (`%5C`) and a single quote are also matched literally and don't cause an error
+- [ ] Search results are in the same newest-first order as the list
+- [ ] A search that matches nothing returns 200 and `[]`
+- [ ] An unknown query parameter, such as `?q=x`, is ignored and returns the full list
+
+Tests, docs and the round trip
+
+- [ ] The API tests are in `backend/tests/test_entries.py` and use the `client`, `clock` and `make_entry` fixtures (and `db` or `session_factory` where a test reads the database directly). Every test runs on its own temporary database, and the development-database guard in `tests/conftest.py` still passes
+- [ ] Each test asserts the status code and the response body, not only one of them (testing guidelines §3 and §8.3)
+- [ ] `uv run pytest` passes from `backend/`, including all existing tests from #2, #3, #4 and #19
+- [ ] `backend/README.md` Layout lists `app/clock.py`, the entries router in `app/api/` and `tests/test_entries.py`, and the tests section mentions the `clock` and `make_entry` fixtures
+- [ ] Round-trip check from the real frontend origin. Start the backend from `backend/` with a throwaway database, `VOCABKASTEN_DATABASE_URL=sqlite:////tmp/vocabkasten-roundtrip.db uv run uvicorn app.main:app --port 8000`, and with `VOCABKASTEN_CORS_ORIGINS` unset, so the default origin `http://localhost:8080` applies. Start the frontend dev server (`npm run dev` in `frontend/`) and open it at `http://localhost:8080`. From that page's browser console, a `fetch` that `POST`s `{"term": "Äpfel", "meaning": "apples"}` with `Content-Type: application/json` to `http://localhost:8000/api/entries`, followed by a `GET` of `http://localhost:8000/api/entries`, succeeds without a CORS error. The response contains the entry with `Äpfel` unchanged, `created_at` close to the real current time, and timestamps in ISO 8601 with a timezone. If the page is opened from a different origin, for example a forwarded Codespaces URL, set `VOCABKASTEN_CORS_ORIGINS` to that origin and record it. The issue comment records the commands, the origin and both responses
+- [ ] The issue comment includes the `_docs/testing-guidelines.md` §13 checklist, the §8.2 edge cases marked as tested or not applicable, and the output of the `grep` from the clock criterion
 
 ## Out of scope
 
-- Update and delete, moved to T08
-- Treating `ß` and `ss` as equal in search, which the spec does not require
-- Pagination and term length limits, which the frontend and spec do not call for
+- Update and delete, and what an edit does to `updated_at` and the schedule, moved to #6
+- The review queue and review submission, which are the first users of `is_due` and of `clock.advance(days=…)` across a due date, moved to #7
+- The dashboard, moved to #8
+- Rejecting zero or negative intervals in the contract, schemas and database, moved to #21. This task only stores what `schedule_for_new_entry` returns (1 or null)
+- The length-limit rules themselves (code points, counted before blank-to-null), which #3 defines and tests in `tests/test_schemas.py`. This task only checks that the API applies them. Showing the limits in the frontend is #10
+- Calling these endpoints from the frontend's HTTP client, moved to #9, and switching the UI to them, moved to #10
+- Comparing the whole generated schema with `openapi.yaml`, moved to #12
+- Pagination, which the frontend and spec don't call for. The list returns every entry
+- Treating `ß` and `ss` as equal in search, which the spec doesn't require
+- Treating decomposed and composed Unicode (`A` + U+0308 and `Ä`) as equal in search or on save. The spec doesn't require it and the frontend sends what the learner typed. Follow-up to be filed
+- Searching in SQL, for example through a lowercased search column. Not needed for a single learner's collection, and it would need a schema change (decision D2)
 
 ## Constraints
 
-- Stay inside `backend/`, with pytest API tests against an isolated database
-- SQLite's `LOWER()` and `LIKE` only fold ASCII, so they are not sufficient for search
-- Keep the path parameter a string
+- Stay inside `backend/`: the router in `app/api/` (for example `app/api/entries.py`, included in `api_router`), the clock in `app/clock.py`, fixtures in `tests/conftest.py`, tests in `tests/test_entries.py` and `README.md`. Don't change `openapi.yaml`, `app/models/`, `app/schemas/` or `app/services/scheduling.py`. If one of them looks wrong, say so in the issue comment instead
+- Use the #3 schemas as they are: `EntryInput` for the request body and `VocabularyEntry` as the response model. Don't return ORM objects directly (spec §9), and don't configure `EntryInput` to forbid extra fields
+- Use `schedule_for_new_entry(meaning, now)` from #4 for the new entry's schedule, with the `now` from the clock dependency. Read "now" once per request, so `created_at`, `updated_at` and `next_review_at` come from the same instant
+- Get the session through `get_db` from `app/database.py`, and get the database only from the app's settings, so `VOCABKASTEN_DATABASE_URL` (#19) decides which database is used
+- Search must work the same on any database (#19). Don't use SQLite's `LOWER()` or `LIKE`, which only fold ASCII, or PostgreSQL's `ILIKE`. Filter in Python: strip the search value with `str.strip()`, compare with `str.lower()` on both sides and use a plain substring test. That also makes `%` and `_` literal without escaping. Use `lower()`, not `casefold()`, which would make `ß` equal `ss`
+- Sort by `created_at` descending, then `id` descending. Sorting in SQL is fine, because it doesn't depend on the dialect
+- Keep the path parameter a string (`id: str`). Look an entry up only if the value is canonical decimal digits (no sign, no leading zero, no spaces, ASCII digits only) and fits in a 64-bit signed integer; otherwise return 404 without querying. Don't use `int` in the path signature, which makes FastAPI return 422
+- Return 404 with `HTTPException(status_code=404, detail="Entry not found")`, which gives the `Error` shape in `openapi.yaml`. Use FastAPI's default 422 handler unchanged
+- Return 201 from `POST`. No `Location` header is needed
+- Tests follow `_docs/testing-guidelines.md`: a real temporary SQLite database, no mocking of the database or the scheduling service, no time-freezing library and no patching of `datetime`. Names describe the behaviour, for example `test_search_ignores_case_for_umlauts`. Use German test data with umlauts and ß
+- Don't add dependencies
 
 ### T08: Update and delete entries ([#6](https://github.com/tingxuanwu/vocab-kasten/issues/6))
 
