@@ -24,7 +24,7 @@ Tools that aren't installed appear only under [Planned] or [Proposed], and the r
 | Type check **[Exists]** | `npx tsc --noEmit` passes. There's no npm script for it |
 | Lint **[Exists, failing]** | `npm run lint` fails with 62 Prettier errors and 7 warnings. T01 (#11) fixes this |
 | Data layer **[Exists]** | All data access goes through `VocabService` (`src/services/types.ts`). The implementation is a browser-storage mock (`src/services/mock.ts`). Scheduling rules are pure functions in `src/services/scheduler.ts` |
-| Backend | `backend/` is empty. FastAPI, SQLAlchemy, SQLite and pytest are **[Planned]** (T03 to T10). `uv` isn't installed in this Codespace |
+| Backend | FastAPI, SQLAlchemy, SQLite and pytest **[Exists]**: skeleton, models, scheduling and the entries endpoints (#2 to #6, #19). Review and dashboard endpoints are **[Planned]** (T09, T10). `uv` is installed (`~/.local/bin`, see `backend/README.md`) |
 | Contract test | **[Planned]** T11 (#12): `openapi.yaml` checked against FastAPI's generated schema |
 | End-to-end | **[Planned]** T14: Playwright isn't installed |
 | CI | **[Planned]** T04: there's no `.github/` folder |
@@ -262,19 +262,19 @@ Every rule below needs at least one test at the layer shown. This list replaces 
 
 | Rule (spec) | Layer | Current coverage |
 | --- | --- | --- |
-| A blank or whitespace-only term is rejected (§6.1) | Service/API, UI | Service ✓, but asserts only `toThrow()` (see 8.3) |
-| An entry without a meaning is incomplete and not in review (§6.1, §8.3) | Service/API, E2E | Service ✓ |
-| The first meaning sets a 1-day interval, due one day later (§6.1) | Unit, Service/API | Service ✓ |
-| Clearing the meaning clears the schedule. Re-adding it restarts at 1 day (§6.2) | Service/API | Service ✓ |
-| Editing optional fields keeps the schedule (§6.2) | Service/API | Service ✓ |
-| Intervals are 3/7/14/30/30. Again resets (§6.6) | Unit | Unit ✓ |
+| A blank or whitespace-only term is rejected (§6.1) | Service/API, UI | Service ✓, but asserts only `toThrow()` (see 8.3). API ✓ for create and update, asserting the 422 `loc` (`test_entries.py`, #5, #6) |
+| An entry without a meaning is incomplete and not in review (§6.1, §8.3) | Service/API, E2E | Service ✓. API ✓ that it is unscheduled (null `next_review_at`, #5, #6). The queue endpoint check is pending #7 |
+| The first meaning sets a 1-day interval, due one day later (§6.1) | Unit, Service/API | Service ✓. Unit ✓ (`test_scheduling.py`, #4). API ✓ on create and on update (#5, #6) |
+| Clearing the meaning clears the schedule. Re-adding it restarts at 1 day (§6.2) | Service/API | Service ✓. API ✓ (`test_entries.py`, #6) |
+| Editing optional fields keeps the schedule (§6.2) | Service/API | Service ✓. API ✓ (`test_entries.py`, #6) |
+| Intervals are 3/7/14/30/30. Again resets (§6.6) | Unit | Unit ✓ (frontend, and backend `test_scheduling.py`, #4) |
 | Each review is stored with its previous and next interval (§6.6, §8.2) | Service/API | Service ✓ |
-| Delete cascades to review events (§6.3, §8.2) | API (real DB), E2E | Mock only. Needs a DB test (T08) |
-| Search is case-insensitive over term and meaning, including incomplete entries and German characters (§6.4, `openapi.yaml`) | Service/API | Service ✓. Check `ÄPFEL` finds `Äpfel` in the backend |
+| Delete cascades to review events (§6.3, §8.2) | API (real DB), E2E | API ✓ on a real SQLite database (`test_deleting_an_entry_deletes_its_review_events`, #6). Model-level cascade in `test_models.py` (#3). E2E pending T14 |
+| Search is case-insensitive over term and meaning, including incomplete entries and German characters (§6.4, `openapi.yaml`) | Service/API | Service ✓. API ✓, including `ÄPFEL` finding `Äpfel` (`test_search_ignores_case_for_umlauts`, #5) |
 | Revealing the answer isn't a review. Only an outcome counts (§6.5) | Component | ✓ (`review-queue.test.tsx`) |
 | Finished cards don't come back on a revisit (#1) | Component | ✓ |
 | Dashboard stats are derived, counting the last 7 days with each word once (§6.7) | Service/API | Service ✓ |
-| Submitted text is preserved without rewriting (§6.1) | Service/API | Service ✓ |
+| Submitted text is preserved without rewriting (§6.1) | Service/API | Service ✓. API ✓ for create and update (#5, #6) |
 
 ### 8.2 Edge cases to consider for every task
 
@@ -358,11 +358,11 @@ The MVP is a single-user app with no auth or secrets, so the risks are mostly in
 | Lint | `npm run lint` (fails until T01 is done) |
 | Build | `npm run build` |
 
-### Backend [Planned] (run from `backend/`, after T03)
+### Backend [Exists] (run from `backend/`)
 
 | Purpose | Command |
 | --- | --- |
-| Install `uv` (Codespace) | Part of T03. `uv` isn't installed yet |
+| Install `uv` (Codespace) | See `backend/README.md` Setup |
 | Install dependencies | `uv sync` |
 | Run all tests | `uv run pytest` |
 | One file or test | `uv run pytest tests/api/test_entries.py -k cascade` |
