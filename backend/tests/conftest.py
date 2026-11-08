@@ -10,7 +10,10 @@ os.environ["VOCABKASTEN_DATABASE_PATH"] = str(Path(tempfile.mkdtemp()) / "import
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
+from sqlalchemy.orm import Session, sessionmaker  # noqa: E402
+
 from app.config import DEFAULT_DATABASE_PATH, Settings  # noqa: E402
+from app.database import init_db, make_engine, make_session_factory  # noqa: E402
 from app.main import create_app  # noqa: E402
 
 ALLOWED_ORIGIN = "http://localhost:8080"
@@ -48,3 +51,19 @@ def client(settings: Settings):
     # The context manager runs the app's startup, so the temporary database is created.
     with TestClient(create_app(settings)) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def session_factory(settings: Settings):
+    """Sessions on the test's temporary database, with the tables created as on app startup."""
+    engine = make_engine(settings.database_path)
+    init_db(engine, settings.database_path)
+    yield make_session_factory(engine)
+    engine.dispose()
+
+
+@pytest.fixture
+def db(session_factory: sessionmaker[Session]):
+    """A session on the test's temporary database. Open another from `session_factory` to read back."""
+    with session_factory() as session:
+        yield session
