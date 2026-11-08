@@ -268,30 +268,122 @@ Every push and pull request automatically runs the frontend and backend checks.
 
 ## Goal
 
-Entries and review events can be stored in SQLite with enforced relationships, and API schemas match `openapi.yaml`.
+The backend has SQLAlchemy models for vocabulary entries and review events, stored in SQLite with enforced foreign keys and cascade deletes, and Pydantic schemas that read and write the shapes in `openapi.yaml`. #5 to #8 can then build endpoints on them without changing either.
 
 ## Acceptance criteria
 
-- [ ] Starting the app on an empty database creates both tables
-- [ ] Restarting the app keeps existing data
-- [ ] Inserting a review event for a nonexistent entry fails
-- [ ] Deleting an entry removes its review events, at the database level
-- [ ] `EntryInput` ignores unknown fields rather than rejecting them
-- [ ] Entry IDs serialize as JSON strings
-- [ ] Timestamps serialize with timezone information, including after being read back from SQLite, which drops it
+Tables and startup
+
+- [ ] Starting the app on a new database file creates exactly two tables, `vocabulary_entries` and `review_events`. Check this with `uv run uvicorn app.main:app` and a fresh `VOCABKASTEN_DATABASE_PATH` as well as in a test, so table creation doesn't depend on a test happening to import the models
+- [ ] A database file created by the #2 skeleton, which has no tables yet, gets both tables on the next start
+- [ ] An entry saved before a restart is still there after a second `create_app` on the same file
+- [ ] The `vocabulary_entries` columns are those in spec §8.1 and the `VocabularyEntry` schema in `openapi.yaml`: `id`, `term`, `meaning`, `explanation`, `example_sentence`, `example_translation`, `created_at`, `updated_at`, `next_review_at`, `interval_days` and `consecutive_remembered`
+- [ ] The `review_events` columns are those in spec §8.2: `id`, `vocabulary_entry_id`, `reviewed_at`, `result`, `previous_interval_days` and `next_interval_days`
+- [ ] Saving an entry without `term`, `created_at` or `updated_at` fails with an integrity error. The model does not fill in timestamps with the real clock, so #5 to #8 can control time in tests
+- [ ] A new entry saved without `consecutive_remembered` stores 0. `meaning`, the other optional text fields, `next_review_at` and `interval_days` can be null
+- [ ] Saving a review event with a null `vocabulary_entry_id`, `reviewed_at`, `result` or `next_interval_days` fails. `previous_interval_days` can be null
+- [ ] Saving a review event with a `result` other than `again` or `remembered`, for example `maybe` or `Remembered`, fails at the database level, not only in Pydantic
+- [ ] Two entries get different IDs, and an ID is not reused after its entry is deleted: delete the newest entry, create another, and its ID is higher than the deleted one
+
+Relationships and cascade
+
+- [ ] Saving a review event for an entry ID that doesn't exist fails with an integrity error, and nothing is stored
+- [ ] Deleting an entry with raw SQL (`DELETE FROM vocabulary_entries WHERE id = …`) also deletes its review events. This proves the cascade is in the database (`ON DELETE CASCADE`), not only in the ORM
+- [ ] Deleting an entry through the ORM (`session.delete(entry)`) deletes its review events, both when the events were loaded into the session and when they weren't. It does not try to set `vocabulary_entry_id` to null
+- [ ] Deleting one entry leaves the review events of other entries untouched
+
+Text
+
+- [ ] `Äpfel`, `die Straße`, `Feierabend machen` and a term with surrounding spaces such as `"  der Weg "` read back from the database exactly as written
+
+`EntryInput` schema
+
+- [ ] `{"term": "die Sehnsucht"}` is valid. The four optional fields come out as null
+- [ ] A missing `term`, `null`, `""`, and whitespace-only terms (`"   "`, `"\t\n"`, and a non-breaking space `" "`) are each rejected with a Pydantic `ValidationError` that names the `term` field
+- [ ] A non-string `term` or `meaning`, such as `123`, is rejected rather than converted to a string
+- [ ] `term` is kept exactly as submitted: `"  der Weg "` stays `"  der Weg "`
+- [ ] Each optional field (`meaning`, `explanation`, `example_sentence`, `example_translation`) becomes null when it is missing, `null`, `""` or whitespace-only. A value with text keeps its surrounding spaces: `" apples "` stays `" apples "`
+- [ ] Unknown fields are ignored rather than rejected. The body the edit form sends (the whole loaded entry, including `id`, `created_at`, `updated_at`, `next_review_at`, `interval_days`, `consecutive_remembered` and an unknown key like `foo`) is valid, and none of those values appear in the parsed result
+
+`EntryInput` length limits (decided by the user)
+
+| Field | Maximum characters |
+| --- | --- |
+| `term` | 100 |
+| `meaning` | 250 |
+| `explanation` | 1000 |
+| `example_sentence` | 250 |
+| `example_translation` | 250 |
+
+A limit counts the characters of the value **exactly as submitted, before any trimming or blank-to-null conversion**. Characters are Unicode code points (Python `len()`), not bytes or UTF-16 units, and the text isn't normalised first.
+
+- [ ] For each of the five fields, a value of exactly the maximum length is accepted, and after saving it reads back from the database unchanged
+- [ ] For each of the five fields, a value one character over the maximum is rejected with a Pydantic `ValidationError` that names that field
+- [ ] Limits count characters, not bytes: a term of 100 `ä` (200 bytes in UTF-8) is accepted, and a term of 50 `ß` followed by 51 `Ä` (101 characters) is rejected. A term of 100 emoji such as `😀` (one code point each, two UTF-16 units) is accepted
+- [ ] Surrounding spaces count towards the limit: `" "` followed by 100 letters (101 characters) is rejected as a `term`, even though it has only 100 characters after trimming
+- [ ] A whitespace-only optional field **over** its limit, such as a `meaning` of 251 spaces, is rejected with a `ValidationError`. It does not become null, because the limit is checked on the raw value before blank-to-null conversion. A whitespace-only value within the limit still becomes null as before
+- [ ] `null` and missing optional fields are never affected by the limits
+- [ ] A `PUT` body from the edit form, which also contains read-only fields such as `id` and `next_review_at`, is checked only on the five editable fields. Unknown fields have no length limit, because they are ignored
+- [ ] The `EntryInput` component in `openapi.yaml` gives each of the five properties a `maxLength` with the values in the table above, and the `EntryInput` description says that limits are counted on the submitted value before trimming
+- [ ] `EntryInput.model_json_schema()` has the same `maxLength` on each of the five fields
+
+`ReviewInput` schema
+
+- [ ] `{"result": "again"}` and `{"result": "remembered"}` are valid
+- [ ] A missing `result`, `null`, `"Remembered"`, `"maybe"` and `""` are each rejected with a `ValidationError`
+
+Response schemas
+
+- [ ] `VocabularyEntry` and `ReviewEvent` can be built directly from the ORM objects (`model_validate(orm_object)`)
+- [ ] In JSON output (`model_dump(mode="json")`), `id` and `vocabulary_entry_id` are strings such as `"1"`, not numbers
+- [ ] All eleven `VocabularyEntry` fields and all six `ReviewEvent` fields are present in the JSON output, with null fields given as `null` rather than left out
+- [ ] Timestamps serialize as ISO 8601 with a UTC offset (`Z` or `+00:00`) after being read back from SQLite in a **new** session. A test that reads the object from the session that wrote it doesn't count, because the session factory uses `expire_on_commit=False` and would return the original Python value
+- [ ] A timezone-aware timestamp in another zone, such as 10:30 at `+01:00`, is stored and read back as the same instant in UTC (09:30 `Z`)
+- [ ] Saving a timestamp without timezone information raises an error instead of being guessed
+- [ ] `DashboardStats` accepts exactly seven `weekly_activity` items and rejects six or eight. `DailyActivity.date` serializes as `YYYY-MM-DD`
+- [ ] `consecutive_remembered`, `total_entries`, `reviewed_this_week` and `count` reject negative numbers
+
+Matching `openapi.yaml`
+
+- [ ] The Pydantic classes are named after the `openapi.yaml` components (`EntryInput`, `ReviewInput`, `ReviewResult`, `VocabularyEntry`, `ReviewEvent`, `DashboardStats` and `DailyActivity`), because FastAPI uses class names as component names and the contract test in #12 compares them
+- [ ] For each of those classes, the required fields and nullable fields in `model_json_schema()` match the component in `openapi.yaml`. A test checks this
+
+Tests and docs
+
+- [ ] `uv run pytest` passes from `backend/`, including all existing tests, and the development-database guard in `tests/conftest.py` still passes
+- [ ] The model tests use a real temporary SQLite database through a `db` fixture (a session) added to `tests/conftest.py` and built on the existing `settings` fixture. Schema tests don't need a database
+- [ ] `backend/README.md` lists `app/models/` and `app/schemas/` under Layout and no longer says they "arrive with #3"
 
 ## Out of scope
 
-- Endpoints, moved to T07 through T10
-- Alembic migrations, moved to F2
+- Endpoints and routers in `app/api/`, moved to #5 (create, get, list and search), #6 (update and delete), #7 (review queue, submission and events) and #8 (dashboard)
+- Scheduling rules: what `interval_days`, `consecutive_remembered` and `next_review_at` should be after a create, an edit or a review, and whether an entry is due. These move to #4. The models only store those values and the schemas only carry them
+- Mapping a `ValidationError` to an HTTP 422 response and a missing entry to 404, moved to #5 to #8. FastAPI's defaults produce the `Error` and `HTTPValidationError` shapes in `openapi.yaml`, so there are no Pydantic classes for them
+- A controllable `clock` fixture (`_docs/testing-guidelines.md` §6), moved to #4 and #5, which are the first tasks that need "now"
+- The contract test of the whole generated schema against `openapi.yaml`, moved to #12
+- Enforcing the length limits in the frontend's capture field and edit form, and showing a backend 422 for an over-limit value, moved to #10
+- Alembic migrations, moved to F2 ([follow-up](https://github.com/tingxuanwu/vocab-kasten/blob/main/_docs/tasks.md#follow-ups-not-mvp): adopt Alembic migrations). Tables are created with `create_all` (decision D2)
+- Seed or demo data. The database starts empty (D4)
 
 ## Constraints
 
-- Stay inside `backend/`
-- Use the field names in spec §8 and `openapi.yaml`
-- Store timestamps as UTC (spec §8.4)
-- Do not expose ORM objects directly from the API (spec §9)
-- Keep SQLite-specific code to a minimum (spec §10)
+- Stay inside `backend/`. The one exception is `openapi.yaml`, where only the `EntryInput` component may change: add the five `maxLength` values and the sentence about how they are counted
+- The length limits are defined once in `app/schemas/` and checked on the raw value. If blank optional fields are turned into null in a `mode="before"` validator, that validator must check the limit first, or the limit must run before it. Otherwise an over-limit whitespace-only value would become null instead of being rejected
+- Layout:
+  - `app/models/` holds the SQLAlchemy models, built on the existing `Base` in `app/database.py`
+  - `app/schemas/` holds the Pydantic schemas
+  - The models must be imported before `init_db` calls `Base.metadata.create_all`, so starting the app always creates the tables
+  - ORM class names are up to you. Pydantic class names must match `openapi.yaml`
+  - Tests go in `backend/tests/` next to the existing ones, for example `tests/test_models.py` and `tests/test_schemas.py`
+- Use the field names in spec §8 and `openapi.yaml` unchanged
+- Use SQLAlchemy 2.0 typed mappings (`Mapped`, `mapped_column`) and Pydantic v2, both already in `pyproject.toml`. Don't add dependencies
+- Use an integer primary key and turn it into a string only in the schemas. Path and query IDs stay strings (#5)
+- Store timestamps as UTC (spec §8.4). SQLite drops timezone information, so convert at the column level, for example with a SQLAlchemy `TypeDecorator`, rather than in every endpoint
+- Keep SQLite-specific code to a minimum (spec §10). The `PRAGMA foreign_keys` listener from #2 stays as it is. Use portable column types and dialect options, for example a `sqlite_autoincrement` table option, rather than raw SQLite SQL
+- Don't expose ORM objects from the API (spec §9). The schemas are the only API shapes
+- Don't put scheduling or "is this entry complete" logic in the models or schemas (that's #4). The one exception is turning blank optional fields into null in `EntryInput`, which `openapi.yaml` defines
+- Don't change `app/config.py`, `app/main.py`, the CORS setup or the existing tests, except to import the models and to add the `db` fixture
+- Follow `_docs/testing-guidelines.md`: use a real temporary database and never mock it, use fixtures rather than a factory library, and name tests after the behaviour they check
 
 ### T06: Scheduling service ([#4](https://github.com/tingxuanwu/vocab-kasten/issues/4))
 
@@ -540,6 +632,18 @@ With the frontend and backend both running:
 - [ ] With the backend stopped, each page shows its existing error message rather than crashing
 - [ ] All existing Vitest tests pass
 
+Text length limits (the same limits as #3: `term` 100, `meaning` 250, `explanation` 1000, `example_sentence` 250, `example_translation` 250 characters)
+
+The frontend enforces them with a **visible inline error before submit, not the HTML `maxLength` attribute**. `maxLength` silently cuts off pasted text, and spec §6.1 says the learner's text must not be rewritten.
+
+- [ ] Typing or pasting text longer than a field's limit into the quick-capture field or any edit-form field keeps all of the text in the field. Nothing is cut off
+- [ ] Submitting with an over-limit field shows an inline error under that field, in the same style as the existing "can't be empty" error, naming the limit, for example "Keep this under 100 characters". No request is sent to the backend, and the typed text stays in the form
+- [ ] A value of exactly the limit submits and saves. Once the text is shortened to the limit, the error goes away on the next submit
+- [ ] Several over-limit fields in the edit form each show their own error
+- [ ] The frontend counts the same way as the backend: Unicode code points of the raw value, before trimming. A term of 100 `😀` is accepted, even though JavaScript's `"😀".length` is 2, and `" "` followed by 100 letters is rejected. A whitespace-only optional field over its limit is rejected, as in #3
+- [ ] If the backend still returns a 422 for a save, for example because the limits drift apart, the page shows a visible error message, keeps the typed text, and stays on the same page: the edit form doesn't navigate to `/vocabulary`, and the capture field isn't cleared. There's no uncaught error in the browser console. A Vitest component test covers this for both the capture field and the edit form, with the service rejecting with `ValidationError` (`mockRejectedValueOnce`, see `_docs/testing-guidelines.md` §7)
+- [ ] Vitest tests cover the inline limit errors for the capture field and the edit form, including the exact-limit, one-over and emoji cases
+
 ## Out of scope
 
 - Importing browser data, moved to F3
@@ -551,6 +655,9 @@ With the frontend and backend both running:
 - Keep `mock.ts` and `scheduler.ts` for frontend tests; UI code may keep using `isComplete` for display only
 - Keep `ssr: false` on data routes
 - Preserve the approved UI (spec §7, §15)
+- Define the five limits once in `frontend/src/services/` (for example next to `EntryInput` in `types.ts`) and use them in both forms. They must match `maxLength` in `openapi.yaml`'s `EntryInput`
+- Count characters with code points (`[...value].length` or `Array.from(value).length`), not `value.length`
+- The length errors appear only when a limit is exceeded and reuse the existing error styling, so the approved UI doesn't change otherwise. A character counter isn't required
 
 ### T14: Playwright end-to-end tests (deferred, no issue yet)
 

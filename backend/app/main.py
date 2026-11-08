@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app import models  # noqa: F401  (registers the tables before init_db runs create_all)
 from app.api import api_router
 from app.config import Settings
 from app.database import init_db, make_engine, make_session_factory
