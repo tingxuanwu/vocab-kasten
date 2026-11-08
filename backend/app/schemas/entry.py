@@ -5,12 +5,14 @@ from typing import Annotated
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field
 
 from app.schemas.types import Id, NonNegativeInt
+from app.services.scheduling import is_complete
 
 
 def _blank_to_none(value: str | None) -> str | None:
     # openapi.yaml: an empty or whitespace-only optional field is stored as null.
-    # Text with content is kept exactly as submitted, surrounding spaces included.
-    if value is None or not value.strip():
+    # Text with content is kept exactly as submitted, surrounding spaces included. Uses the
+    # scheduling service's blank check, so a stored meaning and "complete" can't disagree.
+    if not is_complete(value):
         return None
     return value
 

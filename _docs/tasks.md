@@ -71,6 +71,7 @@ Tasks are listed in implementation order. Issues were filed by priority, P0 firs
 | T04 | Deferred | GitHub Actions CI | P1 | Testing | T01, T03 |
 | T05 | [#3](https://github.com/tingxuanwu/vocab-kasten/issues/3) | Database models and API schemas | P0 | Backend | T03 |
 | T06 | [#4](https://github.com/tingxuanwu/vocab-kasten/issues/4) | Scheduling service | P0 | Backend | T03 |
+| T18 | [#19](https://github.com/tingxuanwu/vocab-kasten/issues/19) | Configure the database with a connection URL | P1 | Backend | T05 |
 | T07 | [#5](https://github.com/tingxuanwu/vocab-kasten/issues/5) | Create, get, list, and search entries | P0 | Backend | T05, T06 |
 | T08 | [#6](https://github.com/tingxuanwu/vocab-kasten/issues/6) | Update and delete entries | P0 | Backend | T07 |
 | T09 | [#7](https://github.com/tingxuanwu/vocab-kasten/issues/7) | Review queue, submission, and events | P0 | Backend | T07 |
@@ -82,6 +83,8 @@ Tasks are listed in implementation order. Issues were filed by priority, P0 firs
 | T15 | [#13](https://github.com/tingxuanwu/vocab-kasten/issues/13) | Remove Lovable leftovers | P1 | Frontend | T13 |
 | T16 | [#14](https://github.com/tingxuanwu/vocab-kasten/issues/14) | Project README | P1 | Docs | T13 |
 | T17 | [#15](https://github.com/tingxuanwu/vocab-kasten/issues/15) | Keep search results stable while typing | P2 | Frontend | T13 |
+
+**Order, not dependency:** T18 comes after T06 and before T07. It only needs T05, but it changes `app/config.py`, `app/database.py` and `tests/conftest.py`, which T07 to T10 build on, so it goes in before the endpoints. T18 was filed after the others, so its ID is out of order in this table.
 
 **Can run in parallel:** T02 at any time; T05 and T06; T08, T09, and T10; T12 alongside all backend work, because it builds against `openapi.yaml`.
 
@@ -391,31 +394,189 @@ Tests and docs
 
 ## Goal
 
-The scheduling rules exist as a pure, tested backend service with no database or web dependency.
+The scheduling rules of spec §6.1, §6.2, §6.5, §6.6 and §8.3 live in one pure backend module, `app/services/scheduling.py`, with pytest tests that use a fixed time and no database or web code. #5 (create), #6 (update) and #7 (review queue and submission) then call it instead of computing `interval_days`, `consecutive_remembered`, `next_review_at` or "complete" and "due" themselves.
 
 ## Acceptance criteria
 
-- [ ] Five consecutive "remembered" results give intervals of 3, 7, 14, 30, and 30 days
-- [ ] "Again" after any streak gives a 1-day interval and a count of 0
-- [ ] A "remembered" after "again" gives 3 days
-- [ ] `next_review_at` is the review time plus the interval
-- [ ] Blank to non-blank meaning gives interval 1, count 0, and a due date one day later
-- [ ] Non-blank to blank meaning gives a null interval, count 0, and a null due date
-- [ ] Editing a meaning from one non-blank value to another changes nothing
-- [ ] A whitespace-only meaning counts as blank
-- [ ] An entry due exactly now counts as due
-- [ ] All cases pass with a fixed clock, using no real time
+The service
+
+- [ ] `app/services/scheduling.py` exists and imports nothing from `fastapi`, `sqlalchemy`, `pydantic`, `app.models`, `app.schemas`, `app.database` or `app.config`. Checked by reading its imports
+- [ ] It never reads the real clock: `grep -nE "datetime\.now|utcnow|date\.today|time\.time" backend/app/services/` finds nothing. Every function that needs the current time takes it as a `now` argument
+- [ ] It exposes these names, which #5 to #7 rely on:
+  - `Schedule`, a frozen dataclass with `interval_days: int | None`, `consecutive_remembered: int` and `next_review_at: datetime | None`
+  - `is_complete(meaning) -> bool`
+  - `is_due(meaning, next_review_at, now) -> bool`
+  - `schedule_for_new_entry(meaning, now) -> Schedule`
+  - `schedule_after_edit(old_meaning, new_meaning, current: Schedule, now) -> Schedule`
+  - `schedule_after_review(meaning, current: Schedule, result, now) -> ReviewOutcome`, where `ReviewOutcome` is a frozen dataclass with `schedule: Schedule`, `previous_interval_days: int | None` and `next_interval_days: int`
+  - `IncompleteEntryError`, raised when an incomplete entry is reviewed, so #7 can map it to 409
+- [ ] None of the functions change their arguments. They return new values
+
+"Complete" (spec §6.1, §8.3)
+
+- [ ] `is_complete` returns `False` for `None`, `""`, `" "`, `"   "`, `"\t\n"`, a non-breaking space `" "` and an ideographic space `"　"`
+- [ ] `is_complete` returns `True` for `"apples"`, `" apples "` and `"a"`. Surrounding spaces don't make a meaning blank, and the text isn't changed
+- [ ] `is_complete` agrees with `EntryInput` from #3 on every value above and on a zero-width space `"​"` (which is not whitespace, so it counts as a meaning): a test checks that `is_complete(v)` is `True` exactly when `EntryInput(term="x", meaning=v).meaning is not None`. Python's `str.strip()` is the rule, as in `EntryInput`
+
+New entry (spec §6.1, `POST /entries` in `openapi.yaml`)
+
+- [ ] With a non-blank meaning, `schedule_for_new_entry` returns `interval_days` 1, `consecutive_remembered` 0 and `next_review_at` exactly `now + 1 day`
+- [ ] With a missing, empty or whitespace-only meaning it returns `interval_days` null, `consecutive_remembered` 0 and `next_review_at` null
+
+Edit (spec §6.2, the table under `PUT /entries/{id}` in `openapi.yaml`)
+
+- [ ] Blank to non-blank: `interval_days` 1, `consecutive_remembered` 0, `next_review_at` exactly `now + 1 day`
+- [ ] Blank to non-blank ignores whatever `current` holds. With a stale `current` of interval 30, count 5 and a past `next_review_at`, the result is still 1, 0 and `now + 1 day`
+- [ ] Non-blank to blank: `interval_days` null, `consecutive_remembered` 0, `next_review_at` null. This includes a change to whitespace only, such as `"apples"` to `"   "`
+- [ ] Non-blank to a different non-blank value (`"apples"` to `"apple"`, and `"apples"` to `" apples "`): `current` is returned unchanged, including an overdue `next_review_at`, a count of 4 and an interval of 30
+- [ ] Blank to blank (`None` to `"   "`, `""` to `None`): `current` is returned unchanged
+- [ ] Re-completing after a clear restarts the schedule: an entry with count 4 and interval 30 has its meaning cleared (null, 0, null), then gets a meaning again, and ends up with 1, 0 and `now + 1 day` for the `now` of that second edit
+
+Review (spec §6.5, §6.6, `POST /entries/{id}/reviews` in `openapi.yaml`)
+
+- [ ] `remembered` uses the interval for the new count, tested with `pytest.mark.parametrize` so each row is its own case: count before 0 gives count 1 and 3 days, 1 gives 2 and 7, 2 gives 3 and 14, 3 gives 4 and 30, 4 gives 5 and 30, 29 gives 30 and 30, and 100 gives 101 and 30
+- [ ] The count keeps increasing past 4, and the interval stays capped at 30 days. It never goes above 30
+- [ ] Starting from a newly completed entry (1, 0, due tomorrow), five `remembered` reviews in a row, each fed the previous result, give intervals 3, 7, 14, 30 and 30 and counts 1 to 5
+- [ ] `again` gives `interval_days` 1 and `consecutive_remembered` 0, whatever the count before: tested with counts 0, 1, 4 and 12 (interval 30)
+- [ ] `remembered` after `again` gives count 1 and 3 days, even when the streak before the `again` was long
+- [ ] `next_review_at` is exactly `now + interval_days` days for every result, as a `timedelta(days=…)` on the instant. Tested with `now` values that have seconds and microseconds, which are kept
+- [ ] `previous_interval_days` is the `interval_days` of `current` before the review, and `next_interval_days` equals the new `interval_days`. The first review of a newly completed entry gives previous 1 (as #7 expects). A `remembered` after a 30-day interval gives previous 30, next 30. An `again` after an interval of 14 gives previous 14, next 1
+- [ ] If `current.interval_days` is null although the meaning is non-blank (stored data from before these rules), the review still schedules normally from the count and `previous_interval_days` is null
+- [ ] An entry that isn't due yet can still be reviewed and is rescheduled as usual from the review time. A `remembered` one hour after completion gives 3 days from that moment, not from the old due date
+- [ ] Reviewing an entry whose meaning is missing, empty or whitespace-only raises `IncompleteEntryError` and returns nothing
+- [ ] `result` may be `"again"`, `"remembered"` or the `ReviewResult` members from `app.schemas` (a `StrEnum`, so the same strings). Any other value, such as `"maybe"`, `"Remembered"` or `""`, raises `ValueError`
+
+Due (spec §8.3, `GET /review-queue` in `openapi.yaml`)
+
+- [ ] An entry whose `next_review_at` is exactly `now` is due
+- [ ] One microsecond after `now` is not due, and one microsecond before is due
+- [ ] A complete entry with a null `next_review_at` is not due
+- [ ] An entry with a blank meaning is not due, even if a past `next_review_at` is still stored
+- [ ] The comparison is by instant, not by clock reading: `next_review_at` 10:00 `Z` and `now` 11:00 `+01:00` is due, and `next_review_at` 10:00 `+00:00` with `now` 10:59 `+01:00` is not
+
+Time zones (spec §8.4, matching #3's `UTCDateTime`)
+
+- [ ] A `now` without timezone information makes `schedule_for_new_entry`, `schedule_after_edit`, `schedule_after_review` and `is_due` raise `ValueError` rather than guess. A naive `next_review_at` passed to `is_due` does too
+- [ ] Every `next_review_at` the service returns is timezone-aware **in UTC** (`tzinfo` is `datetime.UTC`), even when `now` is in another zone: `now` 10:30 `+01:00` on 2026-01-10 gives `next_review_at` 09:30 `Z` on 2026-01-11 for a 1-day interval. This matters because sessions use `expire_on_commit=False`, so #5 to #7 return the service's value as it is, without a database round trip
+- [ ] A day is exactly 24 hours, not a local calendar day. Across the Europe/Berlin change from summer time on 2026-10-25, a 1-day interval from 2026-10-24 12:00 Berlin (10:00 `Z`) gives 2026-10-25 10:00 `Z`, which is 11:00 Berlin. This matches the frontend's `addDays` and spec §6.6 ("review timestamp plus the selected interval")
+
+Guarding inputs
+
+- [ ] A negative `current.consecutive_remembered` makes `schedule_after_review` raise `ValueError`. QA on #3 found that the interval fields accept negative numbers, so the service doesn't trust stored values blindly
+- [ ] A `current.interval_days` of 0 or less passed to `schedule_after_review` or `schedule_after_edit` raises `ValueError`
+- [ ] Every interval the service returns is one of 1, 3, 7, 14 or 30, or null for an incomplete entry. A test runs a long mixed sequence of `again` and `remembered` and checks this after each step
+
+Tests and docs
+
+- [ ] The tests are in `backend/tests/test_scheduling.py`, next to the existing test files. They use fixed, timezone-aware constants such as `T0 = datetime(2026, 1, 10, 12, tzinfo=UTC)`, never the real clock, and don't patch `datetime` globally or add a time-freezing library
+- [ ] The tests are named after the behaviour, for example `test_again_after_a_long_streak_resets_to_one_day`, and need no database fixture
+- [ ] `uv run pytest` passes from `backend/`, including all existing tests from #2 and #3, and the development-database guard in `tests/conftest.py` still passes
+- [ ] `backend/README.md` lists `app/services/` under Layout as the scheduling rules, and `tests/test_scheduling.py` under tests
+- [ ] The issue comment includes the `_docs/testing-guidelines.md` §13 checklist and the `grep` output of the "never reads the real clock" criterion
 
 ## Out of scope
 
-- Saving results, moved to T07 through T09
-- Adaptive algorithms, excluded by spec §4
+- Reading, saving or committing anything: calling the service from `POST /entries` (#5), `PUT /entries/{id}` (#6) and the review submission and queue (#7), storing the review event, saving the schedule and event in one transaction, and mapping `IncompleteEntryError` to 409 (#7)
+- Filtering and sorting the review queue in SQL. #7 may filter in the database, but must give the same answer as `is_due` (complete, `next_review_at` at or before now)
+- A controllable `clock` fixture and an app-level clock dependency (`_docs/testing-guidelines.md` §6). This service takes `now` as an argument, so its tests need no fixture. Moved to #5, the first task whose endpoints need "now"
+- Database or Pydantic constraints that reject negative or zero intervals in `interval_days`, `previous_interval_days` and `next_interval_days`. `openapi.yaml` has no `minimum` for them and #4 doesn't change the contract or #3's models. Follow-up to be filed: give those fields `minimum: 1` in `openapi.yaml`, `ge=1` in the schemas and a `CHECK` in the models
+- Database URL configuration, moved to #19. This task doesn't touch `app/config.py`, `app/database.py` or `tests/conftest.py`
+- Removing the frontend copy of the rules in `frontend/src/services/scheduler.ts`, which goes away when the frontend uses the backend (#10)
+- Adaptive or configurable intervals, ease factors and daily limits, excluded by spec §4 and §6.6
 
 ## Constraints
 
-- Stay inside `backend/`
-- `frontend/src/services/scheduler.ts` and its tests define the expected behavior
-- Time is passed in as an argument
+- Stay inside `backend/`. New files: `app/services/__init__.py`, `app/services/scheduling.py` and `tests/test_scheduling.py`. Change `backend/README.md` only for the Layout lines
+- Don't change the models, `app/database.py`, `app/config.py`, `app/main.py` or `tests/conftest.py`. The one change allowed in `app/schemas/` is to make `EntryInput`'s blank-to-null check use the service's blank check, so the two can't drift apart. If you do, all #3 tests must still pass unchanged
+- No new dependencies. Use the standard library (`datetime`, `dataclasses`, `timedelta`). Keep the interval table in one place, as data (for example `(3, 7, 14, 30)`), not as a chain of `if` statements
+- The spec is the source of truth (§6.1, §6.2, §6.6, §8.3, §8.4), with the tables in `openapi.yaml` under `POST /entries`, `PUT /entries/{id}` and `POST /entries/{id}/reviews`. `frontend/src/services/scheduler.ts`, `mock.ts` and `services.test.ts` show the same rules and are a useful reference, but where they differ from these criteria (the frontend doesn't validate inputs, and JavaScript's `trim()` treats a few rare characters such as U+FEFF differently from Python's `strip()`), follow these criteria
+- Use `ValueError` for invalid input. `IncompleteEntryError` may subclass it, but tests check for `IncompleteEntryError` itself (`_docs/testing-guidelines.md` §8.3)
+- Follow `_docs/testing-guidelines.md`, especially §2 (backend scheduling tests, `parametrize` for the interval table, `now` as an argument), §7 (never mock the scheduler) and the §8.1 and §8.2 rules for blank values and time boundaries
+
+### T18: Configure the database with a connection URL ([#19](https://github.com/tingxuanwu/vocab-kasten/issues/19))
+
+**Priority:** P1. **Depends on:** T05. **Order:** implement after T06 and before T07.
+
+## Goal
+
+The server picks its database from one environment variable, `VOCABKASTEN_DATABASE_URL`, which holds a SQLAlchemy database URL. It still defaults to the same SQLite file as today. The SQLite-only setup runs only for SQLite, so a later task can add another database, such as PostgreSQL, by installing a driver and setting the URL, without changing the code that builds the engine (spec §10: "Keep database-specific assumptions limited").
+
+## Acceptance criteria
+
+Choosing the database
+
+- [ ] With `VOCABKASTEN_DATABASE_URL` unset, `uv run uvicorn app.main:app --port 8000` from `backend/` creates and uses `backend/data/vocabkasten.db`, including the missing `data/` folder, exactly as before
+- [ ] With `VOCABKASTEN_DATABASE_URL=sqlite:////<absolute path>/other.db`, the app creates and uses that file, and it doesn't create or change the default file
+- [ ] A relative SQLite path is resolved against `backend/`, not the shell's current folder: `sqlite:///data/other.db` resolves to `backend/data/other.db`. A test checks the resolved URL after changing the current folder to somewhere else (`monkeypatch.chdir(tmp_path)`)
+- [ ] A missing parent folder of a SQLite file is created on startup, as in #2: `sqlite:///<tmp>/missing/nested/vocab.db` creates both folders and the file
+- [ ] Query parameters in the URL are kept and passed to SQLAlchemy: `sqlite:///<tmp>/vocab.db?timeout=30` starts, and the resolved URL still has `timeout=30`
+- [ ] Leading and trailing spaces around the variable's value are ignored
+- [ ] Starting twice in a row against the same URL succeeds both times
+- [ ] After a restart on the same URL, an entry saved before it is still there (the existing #3 test, now driven by the URL)
+
+Invalid configuration fails at startup with a clear message
+
+Each case below makes `create_app()` raise one configuration error class defined in `app/config.py`, so `uvicorn` exits before serving anything. The message names `VOCABKASTEN_DATABASE_URL` and says what's wrong. A test covers each case.
+
+- [ ] An unparseable value, such as `not a url`, fails with a message saying it isn't a valid database URL and giving an example (`sqlite:///data/vocabkasten.db`)
+- [ ] An unknown database, such as `nosuchdb://localhost/vocab`, fails with a message naming the unknown dialect `nosuchdb`
+- [ ] A known database whose driver isn't installed, such as `postgresql+psycopg://vocab:s3cret@localhost/vocab`, fails with a message naming the missing driver (`psycopg`) and saying that only SQLite is supported out of the box. The app doesn't try to connect anywhere
+- [ ] An empty or whitespace-only value fails, rather than silently falling back to the default database
+- [ ] An in-memory SQLite URL fails with a message saying the app needs a database file: `sqlite://`, `sqlite:///:memory:` and `sqlite:///file:vocab?mode=memory&uri=true` are each rejected. Reason: the app must persist data (spec §4), and an in-memory SQLite database exists per connection, so each pooled connection would see its own empty database without the foreign-key and table setup of the others
+- [ ] The old variable `VOCABKASTEN_DATABASE_PATH` is no longer read. If it is set, startup fails with a message saying it was replaced by `VOCABKASTEN_DATABASE_URL` and showing the equivalent URL form (`sqlite:///<path>`). This applies whether or not `VOCABKASTEN_DATABASE_URL` is also set, so an old shell or `.env` can't silently point the server at a different database than the one the user expects
+
+Credentials are never shown
+
+- [ ] For the missing-driver URL above, the error message, the exception's `repr` and the traceback printed by `uvicorn` don't contain `s3cret`. The username and host may appear, the password is shown as `***` or left out
+- [ ] An unparseable value that contains a password-like part, such as `postgresql://vocab:s3cret@`, doesn't echo `s3cret` in the error
+- [ ] `repr(settings)` and `str(settings)` don't contain the password of a URL with credentials, so logging the settings object can't leak it
+- [ ] Nothing in `app/` logs or prints the database URL with its password. Startup may log the URL only in its masked form
+
+Database-specific code is confined to SQLite
+
+- [ ] The `PRAGMA foreign_keys=ON` connect listener is attached only when the URL's dialect is SQLite. The existing test that opens two connections and checks `PRAGMA foreign_keys` returns 1 on each still passes
+- [ ] Creating a missing parent folder happens only for a SQLite file URL. `init_db` no longer takes a file path argument: it gets what it needs from the engine or the URL
+- [ ] Apart from comments, docstrings and the model dialect option `sqlite_autoincrement`, SQLite-specific code in `app/` is only in `app/config.py` (the default URL and the in-memory check) and `app/database.py`, inside code that runs only for the SQLite dialect. Checked by reading the code (`grep -rn -i "sqlite\|pragma" backend/app`), and the issue comment records the grep output
+- [ ] `make_engine` takes the database URL, not a file path, and works for any dialect SQLAlchemy can load, with no SQLite assumptions outside the SQLite branch
+- [ ] The models from #3 are unchanged except where a dialect option has to move. Their column types stay portable (`Integer`, `Text`, the `UTCDateTime` decorator over `DateTime`, and the non-native `Enum` with a `CHECK` constraint)
+- [ ] `backend/README.md` states how "IDs are never reused" holds per database: on SQLite through `sqlite_autoincrement` (tested); on PostgreSQL through the integer primary key's sequence, which never hands out a value twice, so no extra option is needed. It says this hasn't been tested on PostgreSQL yet and that other databases aren't supported
+
+Tests and the development-database guard
+
+- [ ] `uv run pytest` passes from `backend/`, including all existing tests from #2 and #3
+- [ ] The import guard at the top of `tests/conftest.py` sets `VOCABKASTEN_DATABASE_URL` to a temporary SQLite file and removes `VOCABKASTEN_DATABASE_PATH` from the environment, so a developer who still has the old variable set can run the tests
+- [ ] The session-scoped `development_database_is_untouched` guard still checks `backend/data/vocabkasten.db` and its folder, and still passes. Running `uv run pytest` neither creates nor changes the development database
+- [ ] `tests/test_app.py::test_module_level_app_does_not_use_the_development_database_during_tests` checks the module-level app's resolved database URL against the default URL instead of `database_path`
+- [ ] The `settings`, `client`, `session_factory` and `db` fixtures in `tests/conftest.py` build a `sqlite:///` URL to the test's `tmp_path` file. Tests that inspect the file directly with `sqlite3` (`table_names` in `tests/test_models.py`) keep using that path
+- [ ] The env-var tests in `tests/test_database.py` (`test_database_path_defaults_to_backend_data_folder`, `test_database_path_comes_from_environment_and_default_file_is_not_created`, `test_relative_database_path_is_resolved_against_backend_folder`) are rewritten for the URL: default, value from the environment, relative path resolution. The subprocess test in `tests/test_models.py` (`test_app_startup_creates_the_tables_without_the_test_importing_the_models`) sets `VOCABKASTEN_DATABASE_URL` instead of the old variable
+- [ ] No test needs a PostgreSQL server, a network connection or a new dependency. The missing-driver test relies on `psycopg` not being installed and fails with a clear message if it ever is
+
+Docs and repository hygiene
+
+- [ ] The Configuration table in `backend/README.md` replaces `VOCABKASTEN_DATABASE_PATH` with `VOCABKASTEN_DATABASE_URL`, showing the default (`sqlite:///data/vocabkasten.db`, relative to `backend/`), an absolute-path example (four slashes), and a note that the old variable is rejected. It says SQLite is the only supported database in the MVP
+- [ ] `backend/README.md` and the code comments no longer mention `VOCABKASTEN_DATABASE_PATH` except in that note. `grep -rn VOCABKASTEN_DATABASE_PATH backend/` finds only the rejection check, its test and the README note
+- [ ] The root `.gitignore` still covers the default database and its journal files (`backend/data/`, `*.db`, `*.db-journal`, `*.db-wal`, `*.db-shm`). After running the app and the tests, `git status` shows no database files
+
+## Out of scope
+
+- A PostgreSQL driver (`psycopg` or another), PostgreSQL tests, a PostgreSQL server in the Codespace, Docker or Docker Compose, and CI against PostgreSQL. Spec §4 and §10 exclude PostgreSQL and Docker from the MVP. This task only keeps the door open (spec §10). No follow-up issue is filed, because adding PostgreSQL is not MVP work
+- Portable, case-insensitive search for `ÄPFEL` → `Äpfel`. That belongs to #5, which must not rely on SQLite-only behaviour such as its ASCII-only `LOWER` and `LIKE` folding, and must not rely on PostgreSQL-only behaviour such as `ILIKE` either
+- Schema migrations. Tables are still created with `create_all` (decision D2). Moving to Alembic is follow-up F2 in [`_docs/tasks.md`](https://github.com/tingxuanwu/vocab-kasten/blob/main/_docs/tasks.md#follow-ups-not-mvp), which is the point where a second database would also need its own migration path
+- Connection pool tuning, timeouts, retries and SSL options for server databases. They can be passed as URL query parameters, which this task keeps, but nothing is tuned or tested
+- Reading settings from a `.env` file. The app keeps reading only the process environment
+- Changing the CORS setting (`VOCABKASTEN_CORS_ORIGINS`) or any endpoint
+
+## Constraints
+
+- Stay inside `backend/`. Change `.gitignore` only if the default database location changes (it shouldn't)
+- Don't add dependencies. Use SQLAlchemy's own URL handling (`sqlalchemy.engine.make_url`, `URL.set(database=…)`, `URL.render_as_string(hide_password=True)`) rather than parsing the string by hand
+- `app/config.py` reads and resolves the URL and owns the configuration error class. `Settings` exposes the resolved URL as `database_url` and no longer has a `database_path` field. Keep a constant for the default SQLite file path, because the test guard uses it
+- `app/database.py` owns the per-dialect setup: the foreign-key listener and creating the file's folder, both only for SQLite. Check the dialect from the URL or `engine.dialect.name`, not by string matching on the raw value
+- `create_app(settings)` stays the entry point, and tests keep passing a `Settings` object directly rather than editing global config (`_docs/testing-guidelines.md` §3)
+- Don't use `StaticPool` or any other workaround to make in-memory SQLite work. It is rejected (see above)
+- Don't add an allow-list of dialects: any database SQLAlchemy can load with an installed driver is accepted, and the README says only SQLite is supported and tested
+- Don't connect to the database while reading the configuration. The first connection happens in `init_db` at startup, as today
+- Follow `_docs/testing-guidelines.md`: real temporary SQLite databases, never a mocked database, tests named after the behaviour, and the §13 checklist in the issue comment
 
 ### T07: Create, get, list, and search entries ([#5](https://github.com/tingxuanwu/vocab-kasten/issues/5))
 

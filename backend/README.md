@@ -55,14 +55,14 @@ app/
   database.py   engine, foreign keys, sessions, get_db dependency
   models/       SQLAlchemy models: vocabulary_entries and review_events, UTC timestamp column type
   schemas/      Pydantic request and response schemas, named after the openapi.yaml components
+  services/     scheduling rules (scheduling.py): complete, due, intervals; pure, `now` passed in
   api/          routers, one module per resource (#5 to #8)
 tests/
   conftest.py   settings, client, session_factory and db fixtures with a temporary database
   test_models.py   tables, constraints, cascade deletes, text and timestamps
   test_schemas.py  validation, JSON output and the match with openapi.yaml
+  test_scheduling.py  scheduling rules with a fixed `now`, no database
 ```
-
-`app/services/` arrives with #4.
 
 ## Data model notes
 
