@@ -603,7 +603,7 @@ agent roles, prompts, workflow, and task assignments should live in
 separate agent-instruction documents and GitHub issues.
 
 -   Before changing an area, read its current code and tests, plus the
-    spec sections, `openapi.yaml` and `_docs/testing-guidelines.md` that
+    spec sections, `openapi.yaml` and `_docs/testing-standards.md` that
     apply. The existing code shows what exists and how it is built;
     where it disagrees with a document, note the mismatch rather than
     silently following either. A full repository assessment is not

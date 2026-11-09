@@ -1,9 +1,28 @@
 # VocabKasten MVP backlog
 
-**Status:** Proposed, awaiting approval. No GitHub Issues have been created.
-**Assessed:** 2026-11-07, against `_docs/spec.md`, `openapi.yaml`, and the code in `frontend/`.
+**Status:** Approved. Tasks are filed as GitHub Issues (linked in §3).
+**Assessed:** 2026-11-07, against `_docs/spec.md`, `openapi.yaml`, and the code in `frontend/`. Current state updated 2026-11-09.
 
 ## 1. Repository assessment
+
+### Current state (updated 2026-11-09)
+
+Update this table when an issue changes what exists. It replaces the status table that used to be in `_docs/testing-standards.md` §0. Don't record test counts here; QA reports them on each issue.
+
+| Area | State |
+| --- | --- |
+| Frontend | React 19, TypeScript (`strict`), TanStack Start, Router and Query, Vite 8, Tailwind, Radix/shadcn UI. The UI is largely complete. All data access goes through `VocabService` (`src/services/types.ts`), still implemented by the browser-storage mock (`src/services/mock.ts`) until #9 and #10. Finished review cards no longer come back (#1) |
+| Frontend tooling | Vitest tests pass. `npx tsc --noEmit` passes. `npm run lint` fails on Prettier errors until T01 (#11). Both `bun.lock` and `package-lock.json` exist (T01) |
+| Backend | FastAPI, SQLAlchemy, SQLite, pytest, managed with `uv`. Done: skeleton (#2), models and schemas (#3), scheduling (#4), database URL (#19), entries create/get/list/search (#5), update/delete (#6), interval constraints (#21), review queue, submission and events (#7), dashboard (#8). All MVP endpoints in `openapi.yaml` exist |
+| Integration | Not started: HTTP client (#9), then switching the frontend to the backend (#10) |
+| Contract test | Not started (#12) |
+| End-to-end tests | Not started (T14, deferred). Playwright isn't installed |
+| CI | Not started (T04, deferred). No `.github/` folder |
+| Docs | `_docs/` is current. No root README yet (#14). `frontend/AGENTS.md` and `frontend/README.md` still describe Lovable (#13, #14) |
+
+### Original assessment, 2026-11-07
+
+The rest of this section is the assessment as first written. It is the baseline spec §15 refers to; the table above shows what has changed since.
 
 **Summary:** the UI is largely complete but runs on a browser-storage mock. There is no backend, end-to-end testing, or CI. The repository has no existing GitHub Issues or pull requests to reuse.
 
@@ -263,10 +282,10 @@ Tests and repository hygiene
   - `app/database.py` sets up the engine and sessions, turns on foreign keys for every connection, and provides a `get_db` dependency that tests can override
   - `app/api/` holds one router module per resource, filled in by #5 to #8
   - `app/models/` is filled in by #3, `app/schemas/` by #3, and `app/services/` by #4
-  - `tests/conftest.py` provides the temporary-database `client` fixture described in `_docs/testing-guidelines.md` §3
+  - `tests/conftest.py` provides the temporary-database `client` fixture described in `_docs/testing-standards.md` §3
 - Services use the SQLAlchemy session directly. Don't add a separate repository or store layer (spec §15: no premature abstraction)
 - Do not add endpoints that are not in `openapi.yaml`, including a health check
-- Follow `_docs/testing-guidelines.md`
+- Follow `_docs/testing-standards.md`
 
 ### T04: GitHub Actions CI (deferred, no issue yet)
 
@@ -392,7 +411,7 @@ Tests and docs
 - Endpoints and routers in `app/api/`, moved to #5 (create, get, list and search), #6 (update and delete), #7 (review queue, submission and events) and #8 (dashboard)
 - Scheduling rules: what `interval_days`, `consecutive_remembered` and `next_review_at` should be after a create, an edit or a review, and whether an entry is due. These move to #4. The models only store those values and the schemas only carry them
 - Mapping a `ValidationError` to an HTTP 422 response and a missing entry to 404, moved to #5 to #8. FastAPI's defaults produce the `Error` and `HTTPValidationError` shapes in `openapi.yaml`, so there are no Pydantic classes for them
-- A controllable `clock` fixture (`_docs/testing-guidelines.md` §6), moved to #4 and #5, which are the first tasks that need "now"
+- A controllable `clock` fixture (`_docs/testing-standards.md` §6), moved to #4 and #5, which are the first tasks that need "now"
 - The contract test of the whole generated schema against `openapi.yaml`, moved to #12
 - Enforcing the length limits in the frontend's capture field and edit form, and showing a backend 422 for an over-limit value, moved to #10
 - Alembic migrations, moved to F2 ([follow-up](https://github.com/tingxuanwu/vocab-kasten/blob/main/_docs/tasks.md#follow-ups-not-mvp): adopt Alembic migrations). Tables are created with `create_all` (decision D2)
@@ -416,7 +435,7 @@ Tests and docs
 - Don't expose ORM objects from the API (spec §9). The schemas are the only API shapes
 - Don't put scheduling or "is this entry complete" logic in the models or schemas (that's #4). The one exception is turning blank optional fields into null in `EntryInput`, which `openapi.yaml` defines
 - Don't change `app/config.py`, `app/main.py`, the CORS setup or the existing tests, except to import the models and to add the `db` fixture
-- Follow `_docs/testing-guidelines.md`: use a real temporary database and never mock it, use fixtures rather than a factory library, and name tests after the behaviour they check
+- Follow `_docs/testing-standards.md`: use a real temporary database and never mock it, use fixtures rather than a factory library, and name tests after the behaviour they check
 
 ### T06: Scheduling service ([#4](https://github.com/tingxuanwu/vocab-kasten/issues/4))
 
@@ -502,13 +521,13 @@ Tests and docs
 - [ ] The tests are named after the behaviour, for example `test_again_after_a_long_streak_resets_to_one_day`, and need no database fixture
 - [ ] `uv run pytest` passes from `backend/`, including all existing tests from #2 and #3, and the development-database guard in `tests/conftest.py` still passes
 - [ ] `backend/README.md` lists `app/services/` under Layout as the scheduling rules, and `tests/test_scheduling.py` under tests
-- [ ] The issue comment includes the `_docs/testing-guidelines.md` §13 checklist and the `grep` output of the "never reads the real clock" criterion
+- [ ] The issue comment includes the `_docs/testing-standards.md` §13 checklist and the `grep` output of the "never reads the real clock" criterion
 
 ## Out of scope
 
 - Reading, saving or committing anything: calling the service from `POST /entries` (#5), `PUT /entries/{id}` (#6) and the review submission and queue (#7), storing the review event, saving the schedule and event in one transaction, and mapping `IncompleteEntryError` to 409 (#7)
 - Filtering and sorting the review queue in SQL. #7 may filter in the database, but must give the same answer as `is_due` (complete, `next_review_at` at or before now)
-- A controllable `clock` fixture and an app-level clock dependency (`_docs/testing-guidelines.md` §6). This service takes `now` as an argument, so its tests need no fixture. Moved to #5, the first task whose endpoints need "now"
+- A controllable `clock` fixture and an app-level clock dependency (`_docs/testing-standards.md` §6). This service takes `now` as an argument, so its tests need no fixture. Moved to #5, the first task whose endpoints need "now"
 - Database or Pydantic constraints that reject negative or zero intervals in `interval_days`, `previous_interval_days` and `next_interval_days`. `openapi.yaml` has no `minimum` for them and #4 doesn't change the contract or #3's models. Moved to [#21](https://github.com/tingxuanwu/vocab-kasten/issues/21): give those fields `minimum: 1` in `openapi.yaml`, `ge=1` in the schemas and a `CHECK` in the models
 - Database URL configuration, moved to #19. This task doesn't touch `app/config.py`, `app/database.py` or `tests/conftest.py`
 - Removing the frontend copy of the rules in `frontend/src/services/scheduler.ts`, which goes away when the frontend uses the backend (#10)
@@ -520,8 +539,8 @@ Tests and docs
 - Don't change the models, `app/database.py`, `app/config.py`, `app/main.py` or `tests/conftest.py`. The one change allowed in `app/schemas/` is to make `EntryInput`'s blank-to-null check use the service's blank check, so the two can't drift apart. If you do, all #3 tests must still pass unchanged
 - No new dependencies. Use the standard library (`datetime`, `dataclasses`, `timedelta`). Keep the interval table in one place, as data (for example `(3, 7, 14, 30)`), not as a chain of `if` statements
 - The spec is the source of truth (§6.1, §6.2, §6.6, §8.3, §8.4), with the tables in `openapi.yaml` under `POST /entries`, `PUT /entries/{id}` and `POST /entries/{id}/reviews`. `frontend/src/services/scheduler.ts`, `mock.ts` and `services.test.ts` show the same rules and are a useful reference, but where they differ from these criteria (the frontend doesn't validate inputs, and JavaScript's `trim()` treats a few rare characters such as U+FEFF differently from Python's `strip()`), follow these criteria
-- Use `ValueError` for invalid input. `IncompleteEntryError` may subclass it, but tests check for `IncompleteEntryError` itself (`_docs/testing-guidelines.md` §8.3)
-- Follow `_docs/testing-guidelines.md`, especially §2 (backend scheduling tests, `parametrize` for the interval table, `now` as an argument), §7 (never mock the scheduler) and the §8.1 and §8.2 rules for blank values and time boundaries
+- Use `ValueError` for invalid input. `IncompleteEntryError` may subclass it, but tests check for `IncompleteEntryError` itself (`_docs/testing-standards.md` §8.3)
+- Follow `_docs/testing-standards.md`, especially §2 (backend scheduling tests, `parametrize` for the interval table, `now` as an argument), §7 (never mock the scheduler) and the §8.1 and §8.2 rules for blank values and time boundaries
 
 ### T18: Configure the database with a connection URL ([#19](https://github.com/tingxuanwu/vocab-kasten/issues/19))
 
@@ -605,11 +624,11 @@ Docs and repository hygiene
 - Don't add dependencies. Use SQLAlchemy's own URL handling (`sqlalchemy.engine.make_url`, `URL.set(database=…)`, `URL.render_as_string(hide_password=True)`) rather than parsing the string by hand
 - `app/config.py` reads and resolves the URL and owns the configuration error class. `Settings` exposes the resolved URL as `database_url` and no longer has a `database_path` field. Keep a constant for the default SQLite file path, because the test guard uses it
 - `app/database.py` owns the per-dialect setup: the foreign-key listener and creating the file's folder, both only for SQLite. Check the dialect from the URL or `engine.dialect.name`, not by string matching on the raw value
-- `create_app(settings)` stays the entry point, and tests keep passing a `Settings` object directly rather than editing global config (`_docs/testing-guidelines.md` §3)
+- `create_app(settings)` stays the entry point, and tests keep passing a `Settings` object directly rather than editing global config (`_docs/testing-standards.md` §3)
 - Don't use `StaticPool` or any other workaround to make in-memory SQLite work. It is rejected (see above)
 - Don't add an allow-list of dialects: any database SQLAlchemy can load with an installed driver is accepted, and the README says only SQLite is supported and tested
 - Don't connect to the database while reading the configuration. The first connection happens in `init_db` at startup, as today
-- Follow `_docs/testing-guidelines.md`: real temporary SQLite databases, never a mocked database, tests named after the behaviour, and the §13 checklist in the issue comment
+- Follow `_docs/testing-standards.md`: real temporary SQLite databases, never a mocked database, tests named after the behaviour, and the §13 checklist in the issue comment
 
 ### T19: Reject zero and negative intervals in the contract, schemas and database ([#21](https://github.com/tingxuanwu/vocab-kasten/issues/21))
 
@@ -666,7 +685,7 @@ Tests
 
 - [ ] New model tests are in `tests/test_models.py` and new schema tests in `tests/test_schemas.py`, named after the behaviour, for example `test_zero_interval_is_rejected_by_the_database`
 - [ ] `uv run pytest` passes from `backend/`, including all existing tests from #2 to #6 and #19, and the development-database guard in `tests/conftest.py` still passes
-- [ ] The issue comment includes the `_docs/testing-guidelines.md` §13 checklist and the `CREATE TABLE` SQL of both tables from `sqlite_master` on a new database
+- [ ] The issue comment includes the `_docs/testing-standards.md` §13 checklist and the `CREATE TABLE` SQL of both tables from `sqlite_master` on a new database
 
 ## Out of scope
 
@@ -683,7 +702,7 @@ Tests
 - Use SQLAlchemy `CheckConstraint` in `__table_args__` with explicit names, written in portable SQL (`interval_days IS NULL OR interval_days >= 1`, no SQLite functions), keeping the dialect options already there (`sqlite_autoincrement`). Don't use ORM `@validates` hooks instead: the database itself must reject the value, also for raw SQL
 - Don't change column types, nullability or defaults
 - No new dependencies
-- Follow `_docs/testing-guidelines.md`: real temporary SQLite databases from the `db` and `session_factory` fixtures, never a mocked database, `parametrize` for the field and value combinations, and the §8.1 and §8.2 rules for boundary values (1 accepted; 0 and -1 rejected)
+- Follow `_docs/testing-standards.md`: real temporary SQLite databases from the `db` and `session_factory` fixtures, never a mocked database, `parametrize` for the field and value combinations, and the §8.1 and §8.2 rules for boundary values (1 accepted; 0 and -1 rejected)
 
 ### T07: Create, get, list, and search entries ([#5](https://github.com/tingxuanwu/vocab-kasten/issues/5))
 
@@ -695,7 +714,7 @@ Tests
 
 ## Acceptance criteria
 
-The clock (moved here from #3 and #4, `_docs/testing-guidelines.md` §6 and §7)
+The clock (moved here from #3 and #4, `_docs/testing-standards.md` §6 and §7)
 
 - [ ] `app/clock.py` provides a FastAPI dependency, for example `get_now`, that returns the current time as a timezone-aware `datetime` in UTC (`tzinfo is datetime.UTC`). Endpoints get "now" only through this dependency
 - [ ] Only this module reads the real clock. `grep -rnE "datetime\.now|utcnow|date\.today|time\.time" backend/app/` finds exactly one line, in `app/clock.py`
@@ -761,11 +780,11 @@ Search (`GET /api/entries?search=…`)
 Tests, docs and the round trip
 
 - [ ] The API tests are in `backend/tests/test_entries.py` and use the `client`, `clock` and `make_entry` fixtures (and `db` or `session_factory` where a test reads the database directly). Every test runs on its own temporary database, and the development-database guard in `tests/conftest.py` still passes
-- [ ] Each test asserts the status code and the response body, not only one of them (testing guidelines §3 and §8.3)
+- [ ] Each test asserts the status code and the response body, not only one of them (testing standards §3 and §8.3)
 - [ ] `uv run pytest` passes from `backend/`, including all existing tests from #2, #3, #4 and #19
 - [ ] `backend/README.md` Layout lists `app/clock.py`, the entries router in `app/api/` and `tests/test_entries.py`, and the tests section mentions the `clock` and `make_entry` fixtures
 - [ ] Round-trip check from the real frontend origin. Start the backend from `backend/` with a throwaway database, `VOCABKASTEN_DATABASE_URL=sqlite:////tmp/vocabkasten-roundtrip.db uv run uvicorn app.main:app --port 8000`, and with `VOCABKASTEN_CORS_ORIGINS` unset, so the default origin `http://localhost:8080` applies. Start the frontend dev server (`npm run dev` in `frontend/`) and open it at `http://localhost:8080`. From that page's browser console, a `fetch` that `POST`s `{"term": "Äpfel", "meaning": "apples"}` with `Content-Type: application/json` to `http://localhost:8000/api/entries`, followed by a `GET` of `http://localhost:8000/api/entries`, succeeds without a CORS error. The response contains the entry with `Äpfel` unchanged, `created_at` close to the real current time, and timestamps in ISO 8601 with a timezone. If the page is opened from a different origin, for example a forwarded Codespaces URL, set `VOCABKASTEN_CORS_ORIGINS` to that origin and record it. The issue comment records the commands, the origin and both responses
-- [ ] The issue comment includes the `_docs/testing-guidelines.md` §13 checklist, the §8.2 edge cases marked as tested or not applicable, and the output of the `grep` from the clock criterion
+- [ ] The issue comment includes the `_docs/testing-standards.md` §13 checklist, the §8.2 edge cases marked as tested or not applicable, and the output of the `grep` from the clock criterion
 
 ## Out of scope
 
@@ -792,7 +811,7 @@ Tests, docs and the round trip
 - Keep the path parameter a string (`id: str`). Look an entry up only if the value is canonical decimal digits (no sign, no leading zero, no spaces, ASCII digits only) and fits in a 64-bit signed integer; otherwise return 404 without querying. Don't use `int` in the path signature, which makes FastAPI return 422
 - Return 404 with `HTTPException(status_code=404, detail="Entry not found")`, which gives the `Error` shape in `openapi.yaml`. Use FastAPI's default 422 handler unchanged
 - Return 201 from `POST`. No `Location` header is needed
-- Tests follow `_docs/testing-guidelines.md`: a real temporary SQLite database, no mocking of the database or the scheduling service, no time-freezing library and no patching of `datetime`. Names describe the behaviour, for example `test_search_ignores_case_for_umlauts`. Use German test data with umlauts and ß
+- Tests follow `_docs/testing-standards.md`: a real temporary SQLite database, no mocking of the database or the scheduling service, no time-freezing library and no patching of `datetime`. Names describe the behaviour, for example `test_search_ignores_case_for_umlauts`. Use German test data with umlauts and ß
 - Don't add dependencies
 
 ### T08: Update and delete entries ([#6](https://github.com/tingxuanwu/vocab-kasten/issues/6))
@@ -812,7 +831,7 @@ Update: replacing the fields (`PUT /api/entries/{id}`)
 - [ ] Omitting `meaning` on a complete entry makes it incomplete and clears its schedule, like a blank meaning (see Scheduling)
 - [ ] `term`, and any meaning or detail with content, are stored exactly as sent: `"  der Weg "` and `" apples "` come back unchanged, spaces included, and so does the umlaut example `gemütlich` / `Das Café ist sehr gemütlich.`
 - [ ] A `meaning` of `""`, `"   "`, a tab `"\t"` or a non-breaking space (U+00A0) is returned as null. Empty or whitespace-only `explanation`, `example_sentence` and `example_translation` are returned as null
-- [ ] The term `<img src=x onerror=alert(1)>` is stored and returned literally by the `PUT` response and by a following `GET` (testing guidelines §10)
+- [ ] The term `<img src=x onerror=alert(1)>` is stored and returned literally by the `PUT` response and by a following `GET` (testing standards §10)
 - [ ] `id` and `created_at` are unchanged after any `PUT`
 - [ ] `updated_at` equals the clock's time at the `PUT`, exactly: create at `2026-01-10T12:00:00Z`, `clock.advance(hours=2)`, update, and `updated_at` is `2026-01-10T14:00:00Z` while `created_at` stays `2026-01-10T12:00:00Z`. A `PUT` that sends the same values again still moves `updated_at` to the current clock time
 - [ ] The `PUT` response body equals the body of a following `GET /api/entries/{id}` and the matching item in `GET /api/entries`
@@ -882,10 +901,10 @@ Create: gaps from #5's QA (cheap, same file, so included here)
 Tests and docs
 
 - [ ] The tests are in `backend/tests/test_entries.py`, in new `Update` and `Delete` sections, and use the `client`, `clock`, `make_entry`, `db` and `session_factory` fixtures. Every test runs on its own temporary database, and the development-database guard in `tests/conftest.py` still passes
-- [ ] Each test asserts the status code and the response body, including follow-up `GET`s (testing guidelines §3 and §8.3)
+- [ ] Each test asserts the status code and the response body, including follow-up `GET`s (testing standards §3 and §8.3)
 - [ ] `uv run pytest` passes from `backend/`, including all existing tests from #2, #3, #4, #5 and #19
 - [ ] `backend/README.md` Layout lists `PUT` and `DELETE` for `entries.py` and describes `test_entries.py` as covering update and delete too. "Data model notes" says that `PUT` replaces every editable field (omitted optional fields become null), ignores server-owned fields, and changes the schedule only through `schedule_after_edit`, without repairing stored values. It also says the cascade is tested through the API (spec §6.3: "documented in the implementation")
-- [ ] The issue comment includes the `_docs/testing-guidelines.md` §13 checklist, the §8.2 edge cases marked as tested or not applicable, and the §8.1 row "Delete cascades to review events" marked as covered by an API test on a real database
+- [ ] The issue comment includes the `_docs/testing-standards.md` §13 checklist, the §8.2 edge cases marked as tested or not applicable, and the §8.1 row "Delete cascades to review events" marked as covered by an API test on a real database
 
 ## Out of scope
 
@@ -910,7 +929,7 @@ Tests and docs
 - Delete with the ORM (`db.delete(entry)` then commit) or a SQL `DELETE`. Either relies on the model's `ON DELETE CASCADE` and the `PRAGMA foreign_keys=ON` listener. Don't delete review events by hand in the endpoint, so the test proves the database cascade
 - Return 204 with no body from `DELETE`, for example `status_code=204` with `response_class=Response` and no response model
 - Get the session through `get_db` from `app/database.py`
-- Tests follow `_docs/testing-guidelines.md`: a real temporary SQLite database, no mocking of the database or the scheduling service, no time-freezing library and no patching of `datetime`. Insert review events and set stored schedules through the `db` fixture with the models, and read results back through a new session from `session_factory`. Names describe the behaviour, for example `test_deleting_an_entry_deletes_its_review_events`. Use German test data with umlauts and ß
+- Tests follow `_docs/testing-standards.md`: a real temporary SQLite database, no mocking of the database or the scheduling service, no time-freezing library and no patching of `datetime`. Insert review events and set stored schedules through the `db` fixture with the models, and read results back through a new session from `session_factory`. Names describe the behaviour, for example `test_deleting_an_entry_deletes_its_review_events`. Use German test data with umlauts and ß
 - Don't add dependencies
 
 ### T09: Review queue, submission, and events ([#7](https://github.com/tingxuanwu/vocab-kasten/issues/7))
@@ -960,7 +979,7 @@ Review queue (`GET /api/review-queue`)
 - [ ] An empty database returns 200 with `[]`
 - [ ] The queue contains exactly the stored entries for which `is_due(meaning, next_review_at, now)` from `app/services/scheduling.py` is true, as full `VocabularyEntry` objects equal to their `GET /api/entries/{id}`. Filtering by `next_review_at` in SQL first is fine, but `is_due` decides
 - [ ] Excluded: an entry without a meaning; a complete entry not yet due; a complete entry with a null `next_review_at` (stored through `db`); and an entry stored through `db` with a whitespace-only meaning and an overdue `next_review_at`, which proves the queue uses the service's blank check, not `meaning IS NOT NULL`
-- [ ] Time boundary (testing guidelines §8.2): an entry created at the clock start is not in the queue at start + 1 day − 1 second, is in it at exactly start + 1 day (`<=`), and is still in it at start + 1 day + 1 second
+- [ ] Time boundary (testing standards §8.2): an entry created at the clock start is not in the queue at start + 1 day − 1 second, is in it at exactly start + 1 day (`<=`), and is still in it at start + 1 day + 1 second
 - [ ] Order is `next_review_at` ascending, most overdue first: three entries with overdue dates set through `db` come back oldest date first, whatever their creation order. Entries with the same `next_review_at` are ordered by ID ascending, so the order is deterministic (the test clock makes equal timestamps common)
 - [ ] After a review the entry leaves the queue, and it comes back when the clock reaches its new `next_review_at`
 - [ ] An entry whose meaning is cleared with `PUT` leaves the queue; one that is deleted leaves it too
@@ -998,10 +1017,10 @@ Tests and docs
 
 - [ ] The API tests are in a new `backend/tests/test_reviews.py`, using the `client`, `clock`, `make_entry`, `db` and `session_factory` fixtures. Every test runs on its own temporary database, and the development-database guard in `tests/conftest.py` still passes
 - [ ] No mocking of the database or the scheduling service, no time-freezing library and no patching of `datetime`: time moves only through `clock.advance(...)`. Stored schedules and events that the API can't produce are set through `db` with the models. German test data with umlauts and ß (`die Straße`, `Äpfel`, `gemütlich`)
-- [ ] Each test asserts the status code and the response body (testing guidelines §8.3)
+- [ ] Each test asserts the status code and the response body (testing standards §8.3)
 - [ ] `uv run pytest` passes from `backend/`, including all existing tests
 - [ ] `backend/README.md` Layout lists `reviews.py` with its three routes and `test_reviews.py`. "Data model notes" says that a review changes only the three schedule fields (not `updated_at`), stores the entry and its event in one commit, and accepts not-yet-due entries. It also says that `GET /api/review-events` rejects a blank `entry_id` with 422
-- [ ] The issue comment includes the `_docs/testing-guidelines.md` §13 checklist and the §8.2 edge cases marked as tested or not applicable, and marks these §8.1 rows as covered at the API layer: "An entry without a meaning is incomplete and not in review" (queue endpoint) and "Each review is stored with its previous and next interval"
+- [ ] The issue comment includes the `_docs/testing-standards.md` §13 checklist and the §8.2 edge cases marked as tested or not applicable, and marks these §8.1 rows as covered at the API layer: "An entry without a meaning is incomplete and not in review" (queue endpoint) and "Each review is stored with its previous and next interval"
 
 ## Out of scope
 
@@ -1024,7 +1043,7 @@ Tests and docs
 - Pass the result to the service as its string value (`body.result.value`)
 - Return 409 with `HTTPException(status_code=409, detail="Incomplete entries cannot be reviewed")`, and use FastAPI's default 422 handler unchanged
 - Test helpers: reuse `NON_CANONICAL_IDS`, `set_stored_schedule` and `review_events_of` from `tests/test_entries.py` by importing them by name (never `import *`, which would collect that file's tests a second time), or move them into `tests/conftest.py` and update `test_entries.py`'s use of them. Don't copy them
-- Tests follow `_docs/testing-guidelines.md` §5, §7 and §8. Names describe the behaviour, for example `test_not_yet_due_entry_can_be_reviewed`
+- Tests follow `_docs/testing-standards.md` §5, §7 and §8. Names describe the behaviour, for example `test_not_yet_due_entry_can_be_reviewed`
 - Don't add dependencies
 
 ### T10: Dashboard endpoint ([#8](https://github.com/tingxuanwu/vocab-kasten/issues/8))
@@ -1102,10 +1121,10 @@ Time zone data (`tzdata`)
 Docs
 
 - [ ] `openapi.yaml` describes the calendar week: the `getDashboardStats` description (now "the last seven calendar days in the given time zone, including today") says the ISO week, Monday to Sunday, in the given time zone, that contains today; `DashboardStats.reviewed_this_week` says distinct entries reviewed from Monday to today; `weekly_activity` says Monday first through Sunday, with days after today at 0; and the example's dates start on a Monday (for example `2026-11-02` to `2026-11-08`; today's `2026-11-01` is a Sunday)
-- [ ] `_docs/testing-guidelines.md` §8.1 row "Dashboard stats are derived…" is reworded to the calendar week and records the API coverage (test names in `test_dashboard.py`, #8), as #5 to #7 did for their rows
-- [ ] `_docs/testing-guidelines.md` §8.2 "Week boundaries" is reworded to the calendar-week rule (for example: a review at Monday 00:00 local counts, one at Sunday 23:59:59 local the day before doesn't; check across midnight in local time and on the Monday the week rolls over), replacing "a review 6 days and 23 hours ago counts"
+- [ ] `_docs/testing-standards.md` §8.1 row "Dashboard stats are derived…" is reworded to the calendar week and records the API coverage (test names in `test_dashboard.py`, #8), as #5 to #7 did for their rows
+- [ ] `_docs/testing-standards.md` §8.2 "Week boundaries" is reworded to the calendar-week rule (for example: a review at Monday 00:00 local counts, one at Sunday 23:59:59 local the day before doesn't; check across midnight in local time and on the Monday the week rolls over), replacing "a review 6 days and 23 hours ago counts"
 - [ ] `backend/README.md` lists `api/dashboard.py` and `services/dashboard.py` in its layout and notes that time zones come from the `tzdata` package, so the backend does not depend on the system's time zone data (for example in a slim Docker image)
-- [ ] `_docs/testing-guidelines.md` §5's backend layout shows the real flat `backend/tests/` (`conftest.py`, `test_app.py`, `test_entries.py`, `test_reviews.py`, `test_dashboard.py` and so on), without the `unit/`, `api/` and `contract/` subfolders that were never adopted
+- [ ] `_docs/testing-standards.md` §5's backend layout shows the real flat `backend/tests/` (`conftest.py`, `test_app.py`, `test_entries.py`, `test_reviews.py`, `test_dashboard.py` and so on), without the `unit/`, `api/` and `contract/` subfolders that were never adopted
 
 ## Out of scope
 
@@ -1117,7 +1136,7 @@ Docs
 
 ## Constraints
 
-- Stay inside `backend/` (including `pyproject.toml`, `uv.lock` and `README.md`), plus the `openapi.yaml` description and example changes and the `_docs/testing-guidelines.md` updates above. No frontend changes, and no other `openapi.yaml` changes (paths, parameters, fields, types)
+- Stay inside `backend/` (including `pyproject.toml`, `uv.lock` and `README.md`), plus the `openapi.yaml` description and example changes and the `_docs/testing-standards.md` updates above. No frontend changes, and no other `openapi.yaml` changes (paths, parameters, fields, types)
 - New router `backend/app/api/dashboard.py` (`router = APIRouter(tags=["Dashboard"])`, path `/dashboard`, `operation_id="getDashboardStats"`, `summary="Get dashboard statistics"`, `response_model=DashboardStats`, a `422` entry in `responses`), included in `backend/app/api/__init__.py`. Reuse `DbSession` and `Now` from `app/api/entries.py`, as `app/api/reviews.py` does. Return the existing `DashboardStats` and `DailyActivity` from `app/schemas/dashboard.py`; do not add schemas. Its comment "Exactly seven days, oldest first" may be updated to "Monday to Sunday"
 - Put the date logic in a pure function in a new `backend/app/services/dashboard.py` (for example taking the events' `(vocabulary_entry_id, reviewed_at)` pairs, `now` and a `ZoneInfo`), unit-tested without a database, like `app/services/scheduling.py`. It raises `ValueError` for a `now` without timezone information, as the scheduling service does
 - Derive everything per request: `COUNT` over `vocabulary_entries`, and a query on `review_events`. Do not store counters or add columns or tables (spec §6.7, §8.3)
@@ -1127,7 +1146,7 @@ Docs
 - Read "now" only through `get_now`; tests use the `clock` fixture and `clock.advance(...)`, never the real clock or a time-freezing library
 - Tests in `backend/tests/test_dashboard.py` (flat, next to the existing files). Reuse fixtures from `tests/conftest.py` (`client`, `clock`, `db`, `session_factory`, `make_entry`, `CLOCK_START`) and helpers from `tests/test_reviews.py` (`reviewed`, `put`, `strasse`, `incomplete`) and `tests/test_entries.py`, importing them as `test_reviews.py` does. To place an event at an exact time, add a `ReviewEvent` through `db` (like `add_review_events` in `test_entries.py`) or advance the clock and submit a review
 - Use real German data in tests (`die Straße`, `Äpfel`, `Feierabend machen`)
-- Follow `_docs/testing-guidelines.md` (§5 naming, §8). `uv run pytest` passes with no skipped tests
+- Follow `_docs/testing-standards.md` (§5 naming, §8). `uv run pytest` passes with no skipped tests
 
 ### T11: Contract test against `openapi.yaml` ([#12](https://github.com/tingxuanwu/vocab-kasten/issues/12))
 
@@ -1221,7 +1240,7 @@ The frontend enforces them with a **visible inline error before submit, not the 
 - [ ] A value of exactly the limit submits and saves. Once the text is shortened to the limit, the error goes away on the next submit
 - [ ] Several over-limit fields in the edit form each show their own error
 - [ ] The frontend counts the same way as the backend: Unicode code points of the raw value, before trimming. A term of 100 `😀` is accepted, even though JavaScript's `"😀".length` is 2, and `" "` followed by 100 letters is rejected. A whitespace-only optional field over its limit is rejected, as in #3
-- [ ] If the backend still returns a 422 for a save, for example because the limits drift apart, the page shows a visible error message, keeps the typed text, and stays on the same page: the edit form doesn't navigate to `/vocabulary`, and the capture field isn't cleared. There's no uncaught error in the browser console. A Vitest component test covers this for both the capture field and the edit form, with the service rejecting with `ValidationError` (`mockRejectedValueOnce`, see `_docs/testing-guidelines.md` §7)
+- [ ] If the backend still returns a 422 for a save, for example because the limits drift apart, the page shows a visible error message, keeps the typed text, and stays on the same page: the edit form doesn't navigate to `/vocabulary`, and the capture field isn't cleared. There's no uncaught error in the browser console. A Vitest component test covers this for both the capture field and the edit form, with the service rejecting with `ValidationError` (`mockRejectedValueOnce`, see `_docs/testing-standards.md` §7)
 - [ ] Vitest tests cover the inline limit errors for the capture field and the edit form, including the exact-limit, one-over and emoji cases
 
 ## Out of scope
@@ -1422,7 +1441,7 @@ Supersession, tests and docs
 - [ ] The `openapi.yaml` description of the `search` parameter says that `ä`/`ae`, `ö`/`oe`, `ü`/`ue` and `ß`/`ss` are treated as equal in both directions, with `Aepfel` finds `Äpfel` and `strasse` finds `Straße` as examples. Only that description text changes
 - [ ] The search line in `backend/README.md` no longer says `ß` isn't treated as `ss`, and describes the folding instead
 - [ ] `uv run pytest` passes from `backend/`, including all existing tests
-- [ ] The issue comment includes the `_docs/testing-guidelines.md` §13 checklist and the §8.2 Unicode and search wildcard edge cases marked as tested
+- [ ] The issue comment includes the `_docs/testing-standards.md` §13 checklist and the §8.2 Unicode and search wildcard edge cases marked as tested
 
 ## Out of scope
 
@@ -1441,7 +1460,7 @@ Supersession, tests and docs
 - Use `str.lower()` followed by the four replacements. Don't use `str.casefold()`, `unicodedata` normalization or a transliteration library, which change more than the four letters this issue covers
 - Apply the same fold to the search value, `term` and `meaning`, so both directions work with one rule
 - Don't change the response, the status codes or the order of results
-- Tests follow `_docs/testing-guidelines.md`: real temporary SQLite database through the `client`, `clock` and `make_entry` fixtures, assert status code and body, behaviour-describing names, German test data
+- Tests follow `_docs/testing-standards.md`: real temporary SQLite database through the `client`, `clock` and `make_entry` fixtures, assert status code and body, behaviour-describing names, German test data
 - Don't add dependencies
 
 ## 5. GitHub Issues

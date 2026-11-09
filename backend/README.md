@@ -1,6 +1,6 @@
 # VocabKasten backend
 
-FastAPI app with SQLite persistence. The API contract is [`openapi.yaml`](../openapi.yaml), and the testing rules are in [`_docs/testing-guidelines.md`](../_docs/testing-guidelines.md).
+FastAPI app with SQLite persistence. The API contract is [`openapi.yaml`](../openapi.yaml), and the testing standards are in [`_docs/testing-standards.md`](../_docs/testing-standards.md).
 
 ## Setup
 
