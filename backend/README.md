@@ -74,7 +74,7 @@ tests/
   conftest.py   settings, client, clock, make_entry, session_factory and db fixtures with a temporary database
   test_entries.py  create, get, list, search, update and delete entries through the API, incl. the delete cascade
   test_database.py  database URL, startup errors, SQLite setup
-  test_models.py   tables, constraints, cascade deletes, text and timestamps
+  test_models.py   tables, constraints (incl. interval checks), cascade deletes, text and timestamps
   test_schemas.py  validation, JSON output and the match with openapi.yaml
   test_scheduling.py  scheduling rules with a fixed `now`, no database
 ```
@@ -88,6 +88,15 @@ tests/
   - Other databases aren't supported.
 - Timestamps are stored as UTC and read back as timezone-aware UTC values. Saving a timestamp without timezone information raises an error.
 - `review_events.result` has a database `CHECK` constraint allowing only `again` and `remembered`.
+- Intervals and the remembered count have named database `CHECK` constraints (#21), so the database rejects bad values even from raw SQL:
+  - `ck_vocabulary_entries_interval_days_positive`: `interval_days` is null or at least 1.
+  - `ck_vocabulary_entries_consecutive_remembered_non_negative`: `consecutive_remembered` is at least 0.
+  - `ck_review_events_previous_interval_days_positive`: `previous_interval_days` is null or at least 1.
+  - `ck_review_events_next_interval_days_positive`: `next_interval_days` is at least 1.
+
+  `openapi.yaml` and the response schemas (`PositiveDays` in `app/schemas/types.py`) have the same minimums. Which intervals are allowed (1, 3, 7, 14, 30) is a scheduling rule and lives only in `app/services/scheduling.py`, so there's no upper limit here.
+
+  A database file created before this change keeps its old tables without these checks, because `create_all` never alters an existing table (decision D2). To tell, run `sqlite3 backend/data/vocabkasten.db ".schema vocabulary_entries"`: an old file shows no `ck_` constraint names. The rows #5 and #6 write (interval 1 or null, count 0) already satisfy the checks, so an old file keeps working, only without the database enforcing them; the guards in `app/services/scheduling.py` still raise on a stored interval below 1 or a negative count. To get the checks during the MVP, delete the development database file (`backend/data/vocabkasten.db` by default) and restart. Once real data is kept, this is handled by migrations, follow-up F2 (Alembic) in [`_docs/tasks.md`](../_docs/tasks.md#follow-ups-not-mvp).
 - `EntryInput` limits the editable text fields (`term` 100, `meaning` 250, `explanation` 1000, `example_sentence` 250, `example_translation` 250 characters), defined once in `app/schemas/entry.py` as `MAX_LENGTHS` and counted on the value as submitted, before blank-to-null. The database columns themselves have no length limit.
 - The models don't set `created_at`, `updated_at` or any scheduling values; the caller does (#4 to #8). The entries endpoints read "now" once per request from `get_now` in `app/clock.py`.
 - Search (`GET /api/entries?search=…`) filters in Python, not SQL: the value is stripped, and `term` and `meaning` are compared with `str.lower()` as plain substrings. So `ÄPFEL` finds `Äpfel`, `%` and `_` match literally, `ß` isn't treated as `ss`, and it works the same on any database. The list is sorted newest first, by `created_at` and then `id`, both descending.
