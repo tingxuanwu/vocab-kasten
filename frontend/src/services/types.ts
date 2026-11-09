@@ -36,7 +36,7 @@ export interface EntryInput {
 export interface DashboardStats {
   total_entries: number;
   reviewed_this_week: number;
-  /** Last 7 days, oldest first. date = YYYY-MM-DD (local). */
+  /** Current calendar week, Monday to Sunday, in the browser's time zone. date = YYYY-MM-DD (local). */
   weekly_activity: { date: string; count: number }[];
 }
 
