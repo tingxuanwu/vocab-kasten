@@ -263,7 +263,7 @@ Every rule below needs at least one test at the layer shown. This list replaces 
 | Rule (spec) | Layer | Current coverage |
 | --- | --- | --- |
 | A blank or whitespace-only term is rejected (§6.1) | Service/API, UI | Service ✓, but asserts only `toThrow()` (see 8.3). API ✓ for create and update, asserting the 422 `loc` (`test_entries.py`, #5, #6) |
-| An entry without a meaning is incomplete and not in review (§6.1, §8.3) | Service/API, E2E | Service ✓. API ✓ that it is unscheduled (null `next_review_at`, #5, #6). The queue endpoint check is pending #7 |
+| An entry without a meaning is incomplete and not in review (§6.1, §8.3) | Service/API, E2E | Service ✓. API ✓ that it is unscheduled (null `next_review_at`, #5, #6). API ✓ that it is not in the review queue and can't be reviewed (409), including a whitespace-only stored meaning and a meaning cleared with `PUT` (`test_queue_holds_exactly_the_due_complete_entries`, `test_entry_whose_meaning_is_cleared_leaves_the_queue`, `test_incomplete_entry_cannot_be_reviewed`, `test_whitespace_only_stored_meaning_cannot_be_reviewed` in `test_reviews.py`, #7) |
 | The first meaning sets a 1-day interval, due one day later (§6.1) | Unit, Service/API | Service ✓. Unit ✓ (`test_scheduling.py`, #4). API ✓ on create and on update (#5, #6) |
 | Clearing the meaning clears the schedule. Re-adding it restarts at 1 day (§6.2) | Service/API | Service ✓. API ✓ (`test_entries.py`, #6) |
 | Editing optional fields keeps the schedule (§6.2) | Service/API | Service ✓. API ✓ (`test_entries.py`, #6) |
