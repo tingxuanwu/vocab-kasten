@@ -30,7 +30,7 @@ use the editor.
 <!-- LOVABLE:END -->
 
 ## Architecture
-- All backend calls go through `src/services` (`VocabService` interface); UI never calls storage/APIs directly — so the mock (`mock.ts`) can be swapped for a real backend in `services/index.ts` alone.
-- Scheduling rules live in pure `src/services/scheduler.ts` so they are unit-testable.
-- Data routes use `ssr: false` because the mock backend lives in browser storage.
+- All backend calls go through `src/services` (`VocabService` interface); UI never calls storage/APIs directly. `services/index.ts` selects the HTTP client (`http.ts`) that talks to the real backend.
+- Scheduling rules live in the backend (`backend/app/services/scheduling.py`). `src/services/mock.ts` is an in-memory test double for component tests, not used by the app.
+- Data routes use `ssr: false` because the HTTP client calls the relative `/api`, which only works in the browser (the Vite dev server proxies it to the backend).
 - Repeat review sessions load complete entries through the service and snapshot them locally, independent of due dates, so replay remains available without changing queue eligibility.

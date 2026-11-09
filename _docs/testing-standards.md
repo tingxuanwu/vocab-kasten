@@ -22,7 +22,7 @@ Use only what is listed as installed. Installing anything else needs an issue th
 
 | Area | Installed and used **[Exists]** | Not installed |
 | --- | --- | --- |
-| Frontend | Vitest 4 with jsdom, React Testing Library, `@testing-library/jest-dom`. Config in `frontend/vitest.config.ts` (includes `src/**/*.{test,spec}.{ts,tsx}`); `frontend/src/test/setup.ts` stubs `window.scrollTo` and `window.matchMedia`. Type check with `npx tsc --noEmit` (no npm script). ESLint with Prettier (`npm run lint`, failing until T01, #11) | |
+| Frontend | Vitest 4 with jsdom, React Testing Library, `@testing-library/jest-dom`. Config in `frontend/vitest.config.ts` (includes `src/**/*.{test,spec}.{ts,tsx}`); `frontend/src/test/setup.ts` stubs `window.scrollTo` and `window.matchMedia` and blocks real network requests (§7). Type check with `npx tsc --noEmit` (no npm script). ESLint with Prettier (`npm run lint`, failing until T01, #11) | |
 | Backend | pytest, FastAPI's `TestClient` (`httpx`), SQLite, `tzdata`. `uv` manages dependencies (see `backend/README.md` Setup) | |
 | Contract test | | **[Planned]** T11 (#12): `openapi.yaml` checked against FastAPI's generated schema |
 | End-to-end | | **[Planned]** T14: Playwright isn't installed in the project (no npm or Python package). Chromium binaries in `~/.cache/ms-playwright` come from other Codespace tooling, not from this repo |
@@ -52,27 +52,13 @@ Authentication is out of MVP scope (spec §4), so there is nothing to test for i
 
 ### Frontend [Exists]
 
-- `src/services/scheduler.ts` is pure and already has unit tests in `src/services/services.test.ts` (`describe("scheduler")`).
-- Pass a fixed `Date` for "now". Don't let tests depend on `new Date()`.
-
-```ts
-const T0 = new Date("2026-01-10T12:00:00Z");
-
-it("Remembered streak gives 3, 7, 14, 30, 30 days", () => {
-  let c = 0;
-  const got: number[] = [];
-  for (let i = 0; i < 5; i++) {
-    const s = nextSchedule(c, "remembered", T0);
-    c = s.consecutive_remembered;
-    got.push(s.interval_days);
-  }
-  expect(got).toEqual([3, 7, 14, 30, 30]);
-});
-```
+- The frontend has no scheduling rules: the backend owns them (spec §6.6), and `scheduler.ts` was removed in T13 (#10). The in-memory test double `mock.ts` keeps a private copy only so that, in component tests, an answered card leaves the queue as it does on the backend. The rules are tested in the backend, not through that copy.
+- Frontend unit tests cover pure UI helpers, such as the query retry rule (`src/router.test.ts`).
+- Pass a fixed `Date` for "now". Don't let tests depend on `new Date()`. When a component reads the clock itself (the dashboard's "today"), fix it with `vi.useFakeTimers({ toFake: ["Date"] })` and `vi.setSystemTime(...)`, and restore real timers afterwards.
 
 ### Backend [Exists]
 
-Scheduling is a backend service (`app/services/scheduling.py`, spec §6.6). Its tests in `backend/tests/test_scheduling.py` **reproduce the same rule table** the frontend tests use. The frontend copy of the rules goes away once the frontend uses the real backend (T13).
+Scheduling is a backend service (`app/services/scheduling.py`, spec §6.6). Its tests in `backend/tests/test_scheduling.py` are the only tests of the rule table.
 
 - The scheduling service takes `now` as an argument or as an injected clock. Tests never patch `datetime` globally.
 - Use `pytest.mark.parametrize` for the interval table, so each row of spec §6.6 is reported as a separate case.
@@ -106,14 +92,14 @@ The project has three kinds of integration test. The table shows what each one p
 
 | Kind | Proves | Where | State |
 | --- | --- | --- | --- |
-| **Service tests** | Business rules across a whole operation: create, update, review, delete, search, dashboard | `src/services/services.test.ts` against `createMockService` | [Exists] |
+| **Service tests** | The in-memory test double behaves like the backend: create, update, review, delete, search, dashboard week | `src/services/services.test.ts` against `createMockService` | [Exists] |
 | **Component and route tests** | A route renders the right state and calls the service correctly: loading, empty, error, navigation, query caching | `src/test/*.test.tsx` | [Exists] |
 | **API tests** | HTTP endpoints, validation, status codes, persistence and cascade deletes against a real SQLite database | `backend/tests/test_entries.py`, `test_reviews.py`, `test_dashboard.py` | [Exists] (#5 to #8) |
 | **Contract test** | `openapi.yaml` and FastAPI's generated schema agree | `backend/tests/contract/` | [Planned] T11 (#12) |
 
 ### Service tests [Exists]
 
-Use a fresh `createMockService({ now })` per test, with a controllable clock. **Don't** pass `storageKey`, so nothing persists between tests:
+`createMockService` is an in-memory test double: it keeps its state in memory only, with no `localStorage` and no latency. Its only options are `now` and `seed`. Use a fresh `createMockService({ now })` per test, with a controllable clock:
 
 ```ts
 function setup() {
@@ -123,7 +109,7 @@ function setup() {
 }
 ```
 
-When the real backend arrives (T13), these service-level rules move to backend API tests. The mock service tests stay only for as long as the mock exists.
+The business rules themselves are tested by the backend's API tests. The mock service tests check only the test double, and stay for as long as component tests use it.
 
 ### Component and route tests [Exists]
 
@@ -186,13 +172,13 @@ Use the paths and status codes defined in `openapi.yaml`, not the ones in this e
 | Test type | Location | Example |
 | --- | --- | --- |
 | Unit and service | Next to the source file: `src/services/*.test.ts` | `services.test.ts` |
-| Route and component | `src/test/<feature>.test.tsx` | `review-queue.test.tsx`, `vocabulary-flows.test.tsx` |
-| Shared setup | `src/test/setup.ts` | Browser API stubs only |
+| Route and component | `src/test/<feature>.test.tsx` | `review-queue.test.tsx`, `vocabulary-flows.test.tsx`, `dashboard.test.tsx`, `backend-errors.test.tsx`, `length-limits.test.tsx` |
+| Shared setup | `src/test/setup.ts` | Browser API stubs and the `fetch` guard only |
 
 - `describe` names the feature or situation: `"review queue across visits"`, `"review queue within a session"`.
 - `it` reads as a sentence describing the observable behaviour, in domain words: `"shows nothing to review after finishing a session and returning"`. Avoid names like `"works"`, `"test 1"` or `"calls invalidateQueries"`.
 - If a file was written for an issue, its header comment links the issue (`// Issue #1: …`).
-- **[Proposed]** When `services.test.ts` grows past about 200 lines, split it into `scheduler.test.ts` and `mock.test.ts`, named after the file each one tests.
+- **[Proposed]** When `services.test.ts` grows past about 200 lines, rename it `mock.test.ts`, after the file it tests.
 
 ### Backend [Exists]
 
@@ -227,7 +213,7 @@ The folder is flat: one file per module or resource. Unit tests for a pure servi
 
 - **Empty service:** `createMockService()`, then create exactly the entries the test needs. This is the default.
 - **Seed data:** `createMockService({ seed: true })` gives 5 entries. Three are due (`die Sehnsucht`, `gemütlich`, `unterwegs`), one isn't yet due (`Feierabend machen`), and one is incomplete (`die Schadenfreude`). Use the seed only when a test needs that realistic mix, and **say in a comment which seed facts the test relies on**, as `review-queue.test.tsx` does.
-- Don't use the `storageKey` from `services/index.ts` in tests. It persists to `localStorage`.
+- The mock has no `storageKey`: nothing persists between tests, and the app never uses the mock (`services/index.ts` selects the HTTP client).
 - Use real German data, including the awkward cases: umlauts and ß (`Äpfel`, `die Straße`), multi-word phrases (`Feierabend machen`), and articles (`die Sehnsucht`).
 - **[Proposed]** Add a `src/test/factories.ts` with a `makeEntry(overrides)` helper only when 3 or more test files build `VocabularyEntry` objects by hand. Until then, create entries through the service, because that also runs the real scheduling logic.
 
@@ -251,11 +237,12 @@ The folder is flat: one file per module or resource. Unit tests for a pure servi
 | Boundary | Rule | Status |
 | --- | --- | --- |
 | `services` (frontend data access) | In component tests, point `services.*` at a real in-memory `createMockService` with `vi.spyOn(services, "listEntries").mockImplementation(svc.listEntries)`. This tests real behaviour through the production import path | [Exists] |
-| Failure cases | Use `mockRejectedValueOnce(new Error("offline"))` on a single call, so the rest of the flow stays real | [Exists] |
+| Failure cases | Use `mockRejectedValueOnce(...)` on a single call, so the rest of the flow stays real. Reject with the error the HTTP client really throws: `new HttpError("…", null)` for an unreachable backend, `ValidationError` for a 409 or 422, `NotFoundError` for a 404. For an entry changed in another browser, change it through the test double instead (`svc.deleteEntry(id)`) | [Exists] |
 | Router | Mock `Link` and `useNavigate` from `@tanstack/react-router` (`importOriginal`, then override). Assert on `navigate` calls instead of rendering a full router | [Exists] |
 | Toasts | Use `vi.spyOn(toast, "error")` to assert error messages | [Exists] |
 | Browser APIs jsdom lacks | Stub them in `src/test/setup.ts` only (`scrollTo`, `matchMedia`) | [Exists] |
-| Clock | Inject it: `createMockService({ now })` on the frontend, the `clock` fixture overriding the app's clock dependency on the backend. Use `vi.useFakeTimers()` only for timer-driven UI behaviour, and restore the real timers afterwards | [Exists] |
+| Network | No test makes a real request. `src/test/setup.ts` replaces `globalThis.fetch` with a function that rejects with "Unexpected network request in a test: <url>". It's a plain assignment, not `vi.spyOn`, so `vi.restoreAllMocks()` doesn't undo it. A test that needs `fetch` spies on it itself | [Exists] |
+| Clock | Inject it: `createMockService({ now })` on the frontend, the `clock` fixture overriding the app's clock dependency on the backend. Use `vi.useFakeTimers()` only for timer-driven UI behaviour, or `vi.useFakeTimers({ toFake: ["Date"] })` when a component reads "today" itself (`dashboard.test.tsx`), and restore the real timers afterwards | [Exists] |
 | Scheduler and domain rules | **Never mock.** They're the product | Rule |
 | Database (backend) | **Never mock.** Use a real temporary SQLite database. The cascade delete and foreign-key behaviour only exist in the database | Rule |
 | HTTP client (frontend) | `src/services/http.test.ts` (#9) tests `createHttpService` with `vi.spyOn(globalThis, "fetch")` returning `Response` objects whose bodies are shaped like `openapi.yaml` (its `VocabularyEntry`, `ReviewEvent` and `DashboardStats` examples). No real backend and no MSW. Don't add MSW unless several test files end up needing realistic network behaviour | [Exists] |
@@ -274,19 +261,21 @@ The last column names where the covering tests are, so QA can check that none wa
 
 | Rule (spec) | Layer | Covered by |
 | --- | --- | --- |
-| A blank or whitespace-only term is rejected (§6.1) | Service/API, UI | Service ✓, but asserts only `toThrow()` (see 8.3). API ✓ for create and update, asserting the 422 `loc` (`test_entries.py`, #5, #6) |
+| A blank or whitespace-only term is rejected (§6.1) | Service/API, UI | Service ✓ (test double), but asserts only `toThrow()` (see 8.3). API ✓ for create and update, asserting the 422 `loc` (`test_entries.py`, #5, #6) |
 | An entry without a meaning is incomplete and not in review (§6.1, §8.3) | Service/API, E2E | Service ✓. API ✓ that it is unscheduled (null `next_review_at`, #5, #6). API ✓ that it is not in the review queue and can't be reviewed (409), including a whitespace-only stored meaning and a meaning cleared with `PUT` (`test_queue_holds_exactly_the_due_complete_entries`, `test_entry_whose_meaning_is_cleared_leaves_the_queue`, `test_incomplete_entry_cannot_be_reviewed`, `test_whitespace_only_stored_meaning_cannot_be_reviewed` in `test_reviews.py`, #7) |
 | The first meaning sets a 1-day interval, due one day later (§6.1) | Unit, Service/API | Service ✓. Unit ✓ (`test_scheduling.py`, #4). API ✓ on create and on update (#5, #6) |
 | Clearing the meaning clears the schedule. Re-adding it restarts at 1 day (§6.2) | Service/API | Service ✓. API ✓ (`test_entries.py`, #6) |
 | Editing optional fields keeps the schedule (§6.2) | Service/API | Service ✓. API ✓ (`test_entries.py`, #6) |
-| Intervals are 3/7/14/30/30. Again resets (§6.6) | Unit | Unit ✓ (frontend, and backend `test_scheduling.py`, #4) |
+| Intervals are 3/7/14/30/30. Again resets (§6.6) | Unit | Unit ✓ (backend `test_scheduling.py`, #4). The frontend scheduler tests were removed with `scheduler.ts` (#10) |
 | Each review is stored with its previous and next interval (§6.6, §8.2) | Service/API | Service ✓. API ✓ (`test_each_review_stores_one_event_with_the_previous_and_next_interval`, `test_event_previous_interval_is_the_stored_interval_before_the_review`, `test_entry_stored_without_a_schedule_can_be_reviewed_and_records_a_null_previous_interval`, `test_two_reviews_at_the_same_time_are_stored_as_two_reviews` in `test_reviews.py`, #7) |
 | Delete cascades to review events (§6.3, §8.2) | API (real DB), E2E | API ✓ on a real SQLite database (`test_deleting_an_entry_deletes_its_review_events`, #6). Model-level cascade in `test_models.py` (#3). E2E pending T14 |
 | Search is case-insensitive over term and meaning, including incomplete entries and German characters (§6.4, `openapi.yaml`) | Service/API | Service ✓. API ✓, including `ÄPFEL` finding `Äpfel` (`test_search_ignores_case_for_umlauts`, #5) |
-| Revealing the answer isn't a review. Only an outcome counts (§6.5) | Component | ✓ (`review-queue.test.tsx`) |
+| Revealing the answer isn't a review. Only an outcome counts (§6.5) | Component | ✓ (`review-queue.test.tsx`). One review per outcome, even when clicked twice quickly (`records one review when an outcome is clicked twice quickly`, `disables both outcomes while a review is being recorded` in `backend-errors.test.tsx`, #10) |
 | Finished cards don't come back on a revisit (#1) | Component | ✓ |
-| Dashboard stats are derived, counting the current calendar week (Monday to today, in the requested time zone) with each word once (§6.7) | Unit, Service/API | Service ✓. Unit ✓ for the week and day assignment without a database (`test_week_is_monday_to_sunday_around_a_saturday`, `test_service_counts_distinct_entries_and_every_event_per_day`, `test_service_ignores_events_before_monday_and_after_today` in `test_dashboard.py`, #8). API ✓ (`test_word_reviewed_three_times_counts_once_but_each_review_counts_on_its_day`, `test_total_counts_complete_and_incomplete_entries`, `test_entry_that_lost_its_meaning_still_counts_its_reviews_and_in_the_total`, `test_deleted_entry_events_no_longer_count`, `test_both_values_reset_when_the_week_rolls_over_on_monday`, `test_time_zone_puts_today_in_a_different_week`, `test_week_with_the_spring_daylight_saving_change`, `test_week_with_the_autumn_daylight_saving_change`, `test_dashboard_is_repeatable_and_stores_nothing` in `test_dashboard.py`, #8) |
-| Submitted text is preserved without rewriting (§6.1) | Service/API | Service ✓. API ✓ for create and update (#5, #6) |
+| Dashboard stats are derived, counting the current calendar week (Monday to today, in the requested time zone) with each word once (§6.7) | Unit, Service/API, Component | Service ✓ for the test double's calendar week (`dashboard counts reviews from Monday to today`, `dashboard doesn't count a review from last Sunday on Monday`, `dashboard shows 0 for days after today` in `services.test.ts`, #10). Component ✓ for the chart's Monday-to-Sunday columns and upcoming days (`dashboard.test.tsx`, #10). Unit ✓ for the week and day assignment without a database (`test_week_is_monday_to_sunday_around_a_saturday`, `test_service_counts_distinct_entries_and_every_event_per_day`, `test_service_ignores_events_before_monday_and_after_today` in `test_dashboard.py`, #8). API ✓ (`test_word_reviewed_three_times_counts_once_but_each_review_counts_on_its_day`, `test_total_counts_complete_and_incomplete_entries`, `test_entry_that_lost_its_meaning_still_counts_its_reviews_and_in_the_total`, `test_deleted_entry_events_no_longer_count`, `test_both_values_reset_when_the_week_rolls_over_on_monday`, `test_time_zone_puts_today_in_a_different_week`, `test_week_with_the_spring_daylight_saving_change`, `test_week_with_the_autumn_daylight_saving_change`, `test_dashboard_is_repeatable_and_stores_nothing` in `test_dashboard.py`, #8) |
+| Submitted text is preserved without rewriting (§6.1) | Service/API, Component | Service ✓. API ✓ for create and update (#5, #6). Component ✓ that over-limit text is kept whole with an inline error, counted in code points, for the capture field and the edit form (`length-limits.test.tsx`, #10) |
+| Each page shows a visible error when the backend can't be reached, and keeps the learner's input when a save fails (§7) | Component, Unit | Component ✓ for the dashboard (`dashboard.test.tsx`), the vocabulary list, the entry page and review, and for failed captures, edits, deletes and reviews, including a 422 (`backend-errors.test.tsx`, #10). Unit ✓ that queries retry once and only for `HttpError` with status `null` or 5xx (`src/router.test.ts`, #10) |
+| Entries changed in another browser don't break a page (§7) | Component | ✓ (`backend-errors.test.tsx`, #10): deleting an already deleted entry returns to the list, saving to a deleted entry keeps the text, a review card deleted or emptied elsewhere is skipped, a background refetch doesn't refill the edit form, and a quick second capture creates one entry |
 
 ### 8.2 Edge cases to consider for every task
 
@@ -297,7 +286,7 @@ The engineer tests the relevant ones, and QA checks they're tested. If the PM li
 - **Week boundaries:** the week is the calendar week, Monday to Sunday, in local time. A review at Monday 00:00 local counts, and one at Sunday 23:59:59 local the day before doesn't. Check across midnight in local time, because `weekly_activity` dates are local, and on the Monday the week rolls over (both values reset). Elapsed time doesn't decide: a review last Sunday, 24 hours ago, doesn't count on Monday.
 - **Unicode:** umlauts, ß, case folding (`ÄPFEL`), and leading or trailing whitespace in search.
 - **Search wildcards:** searching for `%` or `_` matches those characters literally (backend `LIKE` escaping).
-- **Stale state:** an entry is deleted or loses its meaning while it's in a review session (covered for the queue in `review-queue.test.tsx`).
+- **Stale state:** an entry is deleted or loses its meaning while it's in a review session (covered for the queue in `review-queue.test.tsx`, and for answering such a card in `backend-errors.test.tsx`), or changes while its edit form is open (`backend-errors.test.tsx`).
 - **Unknown IDs:** get, update, delete or review a non-existent ID.
 - **Double submission:** clicking an outcome twice records one review.
 - **Large inputs:** the backend limits field lengths (`MAX_LENGTHS` in `app/schemas/entry.py`). Test a value exactly at the limit and one character over, and that a long value still renders in the UI.

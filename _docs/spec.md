@@ -234,8 +234,8 @@ intervals are scientifically optimal.
 The dashboard should be encouraging and easy to understand.
 
 Show: - Total words/phrases collected. - Words reviewed this week. - A
-single weekly activity visualization showing review activity over the
-last seven days. - A short positive message, for example: "Every word
+single weekly activity visualization showing review activity in the
+current calendar week, Monday to Sunday. - A short positive message, for example: "Every word
 you collect is progress."
 
 Do not show: - A separate study-days metric in addition to the weekly
