@@ -94,7 +94,7 @@ The tasks below assume the recommended option. Changing a decision changes the t
 | D2 | Alembic migrations or `create_all` at startup? | `create_all`, documented, with F2 done before anyone stores real data | The spec allows either. During the MVP the database holds no data worth keeping (D4), so a schema change is just a reset, while Alembic would need a migration for each change. `create_all` never alters existing tables, so once real words are stored, schema changes need F2. Switching later costs about an hour: set up Alembic, generate one baseline migration from the same models, and run `alembic stamp head` on existing databases. | T03, T05, F2 |
 | D3 | Which is the API source of truth? | `openapi.yaml`, enforced by a test against FastAPI's generated schema | The spec names the generated schema, but the frontend and backend need a contract to build against first | T11 |
 | D4 | Keep words saved in the browser mock? | No, start with an empty database | The current data is seed and test data. Import is follow-up F3. | T13 |
-| D5 | CORS or a Vite dev proxy? | CORS, with allowed origins configured by environment variable | `openapi.yaml` already assumes a separate backend origin, and it is the same in tests | T03, T12 |
+| D5 | CORS or a Vite dev proxy? | Vite dev proxy for development; CORS, with allowed origins by environment variable, for separate-origin setups. Revised by the owner 2026-11-09 (was: CORS only) | In the Codespace, forwarded ports are private (GitHub login cookie), so a cross-origin call from port 8080 to 8000 without credentials is blocked, and making 8000 public would expose the unauthenticated API. Same-origin `/api` also suits cookie-based sessions later. CORS stays for tests and for setups where frontend and backend are separate origins | T03, T12 |
 
 ## 3. Prioritized backlog
 
@@ -136,7 +136,7 @@ Tasks are listed in implementation order. Issues were filed by priority, P0 firs
 | ID | Follow-up | Reason |
 | --- | --- | --- |
 | F1 | Replace `@lovable.dev/vite-tanstack-config` with a direct Vite and TanStack Start setup | Riskier than the MVP needs; the app builds with it today |
-| F2 | Adopt Alembic migrations | Required before anyone stores real data, such as the owner's own vocabulary, because `create_all` cannot change existing tables. See D2. |
+| F2 | Adopt Alembic migrations | Required before anyone stores real data, such as the owner's own vocabulary, because `create_all` cannot change existing tables. See D2. Do this before adding real vocabulary; without it, a schema change means deleting the database. |
 | F3 | Import words from browser `localStorage` into the database | Only worthwhile if someone has real data in the mock |
 | F4 | Remind, without blocking, when a captured word is already in the collection | Owner request, 2026-11-08. Spec §6.1 lets the learner decide what one entry is, so duplicates stay allowed. Frontend only, using the existing search; after #10, optionally #23 for umlaut spellings. Also to decide: whether the reminder covers editing a term so it matches another entry, not only capture (raised in #6, where `PUT` allows it) |
 | F5 | Show review progress when returning to Review, for example "2 reviewed today, 1 to go" | Answers are saved one by one, but the counter restarts at "Card 1 of" the remaining total, which reads as a restart. After #10; today's count can come from review events (#7) |
@@ -144,6 +144,9 @@ Tasks are listed in implementation order. Issues were filed by priority, P0 firs
 | F7 | Close two database-check test gaps from #21's QA: a raw SQL `UPDATE` to a bad value for `consecutive_remembered`, `previous_interval_days` and `next_interval_days` (only `interval_days` is tested), and saving a `ReviewEvent` with an interval below 1 through the ORM (only the entry case is tested) | Test-only. The checks work (QA checked both by hand, 2026-11-09); nothing catches a regression. **Moved into #7 (T09)** on 2026-11-09, as its "Database checks" criteria |
 | F8 | Limit a review session to about 20 cards, then end it with an encouraging card such as "You just reviewed 20 words! Way to go!" and two choices: start another session if due words remain, or stop | Owner request, 2026-11-09. Today a session is the whole due queue (`routes/review.tsx`), so a large batch of new words makes one very long session. The queue order (most overdue first, #7) decides which 20 come first. To decide when grooming: the exact size and whether it is a setting; whether a 20-card session takes the first 20 from `GET /api/review-queue` in the frontend or the backend gets a `limit` parameter; how "Again" cards count; and how the end card relates to the existing "Nice work!" screen and "Review again" practice round (F6). Optionally later: a cap on new cards per day. Changes spec §5.4 and §6.5, so the spec is updated in the same task. After #10 |
 | F9 | Accept only real IANA zone names for the dashboard's `timezone`: today `localtime` and `Factory` return 200 because the check also reads the system zone folder, so the result can differ by machine. Check against the `tzdata` package's list instead | From #8's QA, 2026-11-09. Harmless today (the frontend sends the browser's IANA name). Small backend change plus tests. A repeated `?timezone=` using one of the values goes to #12's contract notes |
+| F10 | Protect the app before any shared or public deployment: an access gate at the hosting layer, or real accounts | No authentication in the MVP (spec §4). Only needed if someone else could reach the app |
+| F11 | Personal production setup with Docker Compose, separate from development: built frontend behind a reverse proxy that forwards `/api` (like the dev proxy), backend without reload, and its own database in a volume, configured by environment variables; development keeps its own database | Owner wants to run it as a personal app and practise dev vs. prod. Needs F1 first (the Lovable build config targets Cloudflare by default) and F2 first (so updates keep the data). After #10 |
+| F12 | User accounts: register, log in and log out with session cookies (`HttpOnly`, same origin through the proxy), passwords hashed with a vetted library (e.g. argon2), every entry owned by a user, and each user sees only their own data. Not included at first: password reset by email, third-party login, email verification | Owner decision 2026-11-09: post-MVP feature, also as practice. Not in the MVP (spec §4), so add an Accounts section to the spec first. Needs #10 and F2 first (a new `users` table and `user_id` on entries, keeping existing words by assigning them to the first account); can come before or after F11: a local production setup on your own machine doesn't need login, only a shared or public one does (F10). Tests per `_docs/testing-standards.md` §9 (401 without login, 404 for another user's entries). Covers the "real accounts" option of F10 |
 
 Spec §4 lists the features excluded from the MVP, such as AI features and accounts. They are not repeated here.
 
@@ -1176,38 +1179,132 @@ A test fails whenever the running API and `openapi.yaml` stop matching.
 
 ### T12: Frontend HTTP client ([#9](https://github.com/tingxuanwu/vocab-kasten/issues/9))
 
-**Priority:** P0. **Depends on:** D5.
+**Priority:** P0. **Depends on:** D5 (revised 2026-11-09: Vite dev proxy). Builds against the merged backend (#5 to #8). Re-groomed 2026-11-09 against the code.
 
 ## Goal
 
-A `VocabService` implementation calls the API in `openapi.yaml`, ready to swap in without changing the UI.
+A new `VocabService` implementation, `createHttpService()` in `frontend/src/services/http.ts`, calls the real backend (`backend/app/api/`, described by `openapi.yaml`) and behaves like the mock from the UI's point of view: same return values, `null` for an unknown entry in `getEntry`, and the same error classes (`ValidationError`, `NotFoundError`). In development the browser talks only to the Vite dev server: a dev proxy in `frontend/vite.config.ts` forwards `/api` to the backend at `http://localhost:8000`, and the client's default base URL is the relative `/api` (same origin). Nothing in the app uses the client yet; #10 switches `services/index.ts` over.
+
+**Method to request mapping** (paths are relative to the base URL, which already ends in `/api`, by default the relative `/api`; `{id}` is `encodeURIComponent(id)`):
+
+| `VocabService` method | Request | Success | Resolves to |
+| --- | --- | --- | --- |
+| `listEntries(search?)` | `GET /entries`, plus `?search=` only when `search` has a non-whitespace character | 200 | the JSON array |
+| `getEntry(id)` | `GET /entries/{id}` | 200 | the entry. **404 resolves to `null`** |
+| `createEntry(input)` | `POST /entries`, JSON body | 201 | the created entry |
+| `updateEntry(id, input)` | `PUT /entries/{id}`, JSON body | 200 | the updated entry |
+| `deleteEntry(id)` | `DELETE /entries/{id}` | 204, no body | `undefined` |
+| `getReviewQueue()` | `GET /review-queue` | 200 | the JSON array |
+| `submitReview(id, result)` | `POST /entries/{id}/reviews`, body `{"result": result}` | 200 | the rescheduled entry (not the event) |
+| `listReviewEvents(entryId?)` | `GET /review-events`, plus `?entry_id=` only when `entryId` has a non-whitespace character | 200 | the JSON array |
+| `getDashboardStats()` | `GET /dashboard?timezone=<browser's IANA zone>` | 200 | the JSON object |
+
+**Error mapping** (all methods):
+
+| Response | Result |
+| --- | --- |
+| 404 from `getEntry` | resolves `null` |
+| 404 from any other method | rejects with `NotFoundError` |
+| 409 (`submitReview` on an incomplete entry; body `{"detail": "Incomplete entries cannot be reviewed"}`) | rejects with `ValidationError`, as the mock does |
+| 422 (FastAPI's `HTTPValidationError`: `detail` is a list of `{loc, msg, type}`) | rejects with `ValidationError` |
+| Any other non-2xx status (400, 500, 502, …) | rejects with an `Error` that is neither `ValidationError` nor `NotFoundError` |
+| `fetch` itself rejects (backend down, CORS refused, DNS) | rejects with an `Error` that is neither class |
+| A success status whose body isn't the expected JSON (for example `VITE_API_BASE_URL` points at the Vite dev server, which answers `200 text/html`) | rejects; never resolves with `undefined`, a string or an empty list |
+
+Backend facts the client relies on (checked against the code, 2026-11-09): IDs are JSON strings of canonical decimal integers (`"42"`); an ID no entry can have (`"seed-1"`, `"abc"`, `"007"`) gives 404, never 422. Error bodies are `{"detail": "<string>"}` for 404 and 409, and `{"detail": [ … ]}` for 422. Only `PUT` and `POST` take a body. Through the dev proxy, requests are same-origin and CORS doesn't apply. The backend's CORS stays unchanged for setups where frontend and backend are separate origins (tests, other deployments, or `VITE_API_BASE_URL` pointing straight at port 8000): it allows only the `Content-Type` request header and the origins in `VOCABKASTEN_CORS_ORIGINS` (default `http://localhost:8080`, the Vite dev server's fixed port). The dashboard's `timezone` must be an exact IANA name (`Europe/Berlin`, also legacy names such as `Asia/Calcutta`), otherwise 422; without it the backend uses `UTC`. Its week is the calendar week, Monday to Sunday, in that zone (#8).
+
+**Owner decisions, 2026-11-09:**
+
+- **Dev proxy (revises D5).** In the Codespace, forwarded ports are private and need the GitHub login cookie. A cross-origin call from the forwarded 8080 URL to the forwarded 8000 URL with `credentials: "omit"` would be blocked, and making port 8000 public would expose the unauthenticated API. So `/api` goes through the Vite dev server, and the client defaults to the relative `/api`. Same-origin requests also keep the door open for cookie-based sessions later. `VITE_API_BASE_URL` stays as an optional override, and a `baseUrl` option overrides both
+- **Blank review-event filter fails closed.** `listReviewEvents("")` and `listReviewEvents("   ")` reject with `ValidationError` without sending a request, consistent with the backend's 422. `listReviewEvents()` (no argument) still returns every event
+- **Rejected time zone.** If the backend rejects the browser's zone (422), the dashboard shows its existing error; there is no silent retry in UTC. A missing zone or `Etc/Unknown` omits the parameter, so the backend uses UTC
 
 ## Acceptance criteria
 
-All are checked by Vitest tests with `fetch` stubbed.
+All are checked by Vitest tests in `frontend/src/services/http.test.ts`, with `vi.spyOn(globalThis, "fetch")` returning `Response` objects whose bodies are shaped like `openapi.yaml` (its `VocabularyEntry` and `DashboardStats` examples, for instance). No real backend is needed.
 
-- [ ] Every `VocabService` method calls the method and path in `openapi.yaml`
-- [ ] The base URL comes from `VITE_API_BASE_URL`, defaulting to `http://localhost:8000/api`
-- [ ] A 404 from `getEntry` resolves to `null`
-- [ ] A 404 from other methods rejects with `NotFoundError`
-- [ ] A 409 or 422 rejects with `ValidationError`
-- [ ] A 500 or network failure rejects rather than returning empty data
-- [ ] `deleteEntry` resolves on a 204 without trying to parse a body
-- [ ] An empty search sends no `search` parameter
-- [ ] A search for `Äpfel & Birnen` is URL-encoded correctly
-- [ ] `getDashboardStats` sends the browser's IANA time zone
+Requests
+
+- [ ] Each of the nine methods sends the HTTP method and URL in the table above, and resolves to the parsed response body (for `deleteEntry`, `undefined`)
+- [ ] With no `VITE_API_BASE_URL` (unset, empty or whitespace, tested with `vi.stubEnv`), `listEntries()` requests the relative URL `/api/entries`. With `VITE_API_BASE_URL=http://localhost:8000/api`, it requests `http://localhost:8000/api/entries`. A `baseUrl` passed to `createHttpService` wins over both. A trailing slash is handled: `/api/` gives `/api/entries` and `http://localhost:8000/api/` gives `http://localhost:8000/api/entries`, never `…/api//entries`
+- [ ] An ID is percent-encoded in the path: `getEntry("a/b")` requests `…/entries/a%2Fb`, and `getEntry("Äpfel")` requests `…/entries/%C3%84pfel`. An ID that is empty, `.` or `..` (which the URL parser would turn into another path, such as the list) sends no request: `getEntry` resolves `null`, and the other methods reject with `NotFoundError`
+- [ ] `createEntry` and `updateEntry` send exactly the five editable fields that are present in the input (`term`, `meaning`, `explanation`, `example_sentence`, `example_translation`), as typed: `{ term: "  die Bank ", meaning: "" }` is sent as `{"term":"  die Bank ","meaning":""}`, with no trimming or blank-to-null conversion (the backend does that). `updateEntry` called with a whole loaded entry (`{ ...entry }`, as the edit page does) sends no `id`, `created_at`, `updated_at`, `next_review_at`, `interval_days` or `consecutive_remembered`
+- [ ] `submitReview("42", "remembered")` sends `POST …/entries/42/reviews` with the body `{"result":"remembered"}`
+- [ ] `POST` and `PUT` send `Content-Type: application/json`. `GET` and `DELETE` send no body and no `Content-Type`. No request sends any other custom header, so the backend's CORS rules (only `Content-Type` allowed) are never violated
+
+Search and filter parameters
+
+- [ ] `listEntries()`, `listEntries("")` and `listEntries("   ")` send no `search` parameter
+- [ ] `listEntries("Äpfel & Birnen")` arrives intact: `new URL(requestedUrl, "http://localhost").searchParams.get("search")` is exactly `Äpfel & Birnen`, and the URL has no second parameter named `Birnen`. The same holds for `a+b` (stays `a+b`, not `a b`), `100%`, `#1` and `Straße`
+- [ ] A non-blank search is sent as typed, untrimmed (`" Äpfel "` arrives as `" Äpfel "`); the backend trims
+- [ ] `listReviewEvents()` sends no `entry_id` parameter and resolves every event
+- [ ] `listReviewEvents("")` and `listReviewEvents("   ")` reject with `ValidationError` and send no request, so `entry_id=` is never sent (owner decision above)
+- [ ] `listReviewEvents("42")` sends `?entry_id=42`
+
+Dashboard time zone
+
+- [ ] `getDashboardStats()` sends `timezone` set to `Intl.DateTimeFormat().resolvedOptions().timeZone`, read on each call (not once at import), and correctly encoded: `America/Argentina/Buenos_Aires` arrives intact
+- [ ] With a `timeZone` option returning `Europe/Berlin`, the request has `?timezone=Europe/Berlin`
+- [ ] When the detected zone is empty, `undefined` or `Etc/Unknown` (what browsers report when they can't tell), no `timezone` parameter is sent, so the backend uses UTC
+- [ ] A 422 from the dashboard rejects with `ValidationError` and is not retried: `fetch` was called once (owner decision above)
+
+Responses and errors
+
+- [ ] `getEntry` resolves `null` on a 404 with `{"detail":"Entry not found"}`, and also on a 404 with an empty or non-JSON body
+- [ ] `updateEntry`, `deleteEntry` and `submitReview` reject with `NotFoundError` on a 404
+- [ ] `submitReview` rejects with `ValidationError` on a 409 with `{"detail":"Incomplete entries cannot be reviewed"}`
+- [ ] `createEntry` and `updateEntry` reject with `ValidationError` on a 422 with a FastAPI body (`{"detail":[{"loc":["body","term"],"msg":"…","type":"string_pattern_mismatch"}]}`)
+- [ ] A 500 with a plain-text body (`Internal Server Error`) rejects for a list method (`listEntries`), for `getEntry`, and for a write (`createEntry`), with an error that is neither `ValidationError` nor `NotFoundError` and isn't a raw JSON `SyntaxError`
+- [ ] A rejected `fetch` (`new TypeError("Failed to fetch")`) rejects `listEntries` and `getDashboardStats`; they never resolve to `[]` or empty stats
+- [ ] `deleteEntry` resolves `undefined` on a 204 with no body, and the test proves the body isn't read (for example the `Response` has a `null` body, or `json` is spied on and not called)
+- [ ] A 200 with `Content-Type: text/html` and an HTML body rejects for `listEntries` and `getEntry`
+- [ ] Error messages are useful in the console: a string `detail` is used as the message (`"Entry not found"`); otherwise the message names the method, path and status (`"GET /entries failed with 500"`). Messages never include the request body
+
+No credentials (`_docs/testing-standards.md` §9)
+
+- [ ] No request has an `Authorization` header, and every request is made with `credentials: "omit"`, so no cookies are sent
+
+Dev proxy (`frontend/vite.config.ts`)
+
+- [ ] `vite.config.ts` passes `vite: { server: { proxy: { "/api": … } } }` to the existing `defineConfig` from `@lovable.dev/vite-tanstack-config`, with target `http://localhost:8000`, keeping the `/api` prefix (no `rewrite`; the backend serves under `/api`). The `tanstackStart` option and the file's header comment stay; no plugin is added and no port or host is set (the wrapper already provides them, see the comment)
+- [ ] With the backend running (from `backend/`: `VOCABKASTEN_DATABASE_URL=sqlite:////tmp/vocabkasten-proxy.db uv run uvicorn app.main:app --port 8000`) and the frontend dev server running (`npm run dev` in `frontend/`), QA checks with `curl`, no browser needed:
+  - `curl -si http://localhost:8080/api/entries` returns `200` with `content-type: application/json` and the same body as `curl -s http://localhost:8000/api/entries`
+  - `curl -si -X POST http://localhost:8080/api/entries -H 'Content-Type: application/json' -d '{"term":"Äpfel"}'` returns `201` with `"term":"Äpfel"`, and the entry then appears in `curl -s http://localhost:8000/api/entries`
+  - `curl -si 'http://localhost:8080/api/review-events?entry_id='` returns the backend's `422` JSON body, and `curl -si http://localhost:8080/api/entries/999999` its `404` `{"detail":"Entry not found"}`, so error statuses and bodies pass through unchanged
+  - `curl -si 'http://localhost:8080/api/dashboard?timezone=Europe/Berlin'` returns `200` with seven `weekly_activity` days
+  - `curl -s http://localhost:8080/` still serves the app's HTML, and `curl -si http://localhost:8080/vocabulary` isn't proxied (it returns the app, not the backend's `{"detail":"Not Found"}`)
+  - With the backend stopped, `curl -si http://localhost:8080/api/entries` returns a 5xx error, not the app's HTML with `200`
+
+  The issue comment records the commands and responses
+
+Behaviour and checks
+
+- [ ] `createHttpService()` makes no request and doesn't touch `window` when called, so importing it during server-side rendering is safe. The relative default URL is only used in the browser, because all data routes are `ssr: false`
+- [ ] Every test file restores its spies (`afterEach(() => vi.restoreAllMocks())`, and `vi.unstubAllEnvs()` where env is stubbed); the test file starts with `// Issue #9: …`
+- [ ] `npm test` and `npx tsc --noEmit` pass in `frontend/`, the existing tests are unchanged, and `npx prettier --check src/services/http.ts src/services/http.test.ts` passes
+- [ ] `services/index.ts` still uses the mock, and the app behaves exactly as before
 
 ## Out of scope
 
-- Selecting this client in the app, moved to T13
-- Showing server error details in the UI, because the current generic messages meet spec §7
+- Selecting this client in `services/index.ts`, running the app against the backend in a browser, and changing the mock's rolling-seven-day `getDashboardStats`: #10 (T13)
+- Documenting the dev proxy and the optional `VITE_API_BASE_URL` override in the project README: #14 (T16)
+- Showing server error details in the UI. Not a follow-up: the existing generic messages meet spec §7
+- A proxy for `vite preview` or a production build: F11
+- Request timeouts, retries and cancellation. Not a follow-up: TanStack Query already retries failed queries, and the app talks to a local backend
+- Validating response bodies at runtime (for example with `zod`). Not a follow-up: #12 (T11) checks the backend against `openapi.yaml`
+- Making the backend's `timezone` check stricter (`localtime`, `Factory`): F9
 
 ## Constraints
 
-- Stay inside `frontend/src/services/`
-- Do not change the `VocabService` interface or UI components
-- Use `fetch`; do not add an HTTP library
+- New files: `frontend/src/services/http.ts` (exporting `createHttpService(options?: { baseUrl?: string; timeZone?: () => string | undefined })`, which returns a `VocabService`) and `frontend/src/services/http.test.ts`. A private `.d.ts` for `import.meta.env` typing may go in `frontend/src/services/` if needed; otherwise use `import.meta.env["VITE_API_BASE_URL"]` (`noPropertyAccessFromIndexSignature` is on)
+- Changes to existing files: `frontend/vite.config.ts`, only to add the `vite.server.proxy` entry above; and the stale comment on `DashboardStats.weekly_activity` in `types.ts` ("Last 7 days, oldest first") may become "Current calendar week, Monday to Sunday, in the browser's time zone". Do not change the `VocabService` interface, the error classes, `index.ts`, `mock.ts`, `scheduler.ts`, UI components, `package.json` or anything in `backend/` (CORS stays as it is)
+- Use the global `fetch`, called as `fetch(url: string, init)` so tests can read the URL. Build query strings with `URLSearchParams` and path IDs with `encodeURIComponent`. No new dependency (`_docs/testing-standards.md` §0), no MSW (§7)
+- Read the base URL when `createHttpService` is called, and the time zone on each `getDashboardStats` call
+- Map errors with the existing `ValidationError` and `NotFoundError` from `types.ts`. Other failures may use a new error class exported from `http.ts` (for example `HttpError` with a `status`), but not one added to `types.ts`
+- Don't read error bodies as JSON without checking: an error body may be empty, plain text or HTML
+- Keep scheduling and completeness rules out of the client: it doesn't check whether a term is blank or an entry is complete before sending; the backend decides (spec §15)
 - `LOVABLE_API_KEY` and other secrets do not belong in this client
+- Follow `_docs/testing-standards.md` §5 (naming), §7 (the HTTP-client row, restore mocks), §8.3 (assert the specific error class) and §9. Use German test data (`die Straße`, `Äpfel`, `Feierabend machen`)
 
 ### T13: Switch the frontend to the real backend ([#10](https://github.com/tingxuanwu/vocab-kasten/issues/10))
 
