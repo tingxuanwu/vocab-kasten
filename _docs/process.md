@@ -1,7 +1,7 @@
 - Tasks are GitHub issues, one at a time
 - Read the acceptance criteria before starting and before closing
 - Commit regularly
-- Testing standards: `_docs/testing-guidelines.md`
+- Testing standards: `_docs/testing-standards.md`
 
 Roles
 - PM - assesses the repository, manages and prioritizes the MVP backlog, and grooms tasks before implementation. Follows `_docs/team/pm.md`.

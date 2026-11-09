@@ -1,10 +1,12 @@
-# VocabKasten testing guidelines
+# VocabKasten testing standards
 
 **Status:** Approved 2026-11-08
 **Applies to:** `frontend/`, `backend/`, and CI
-**Based on:** `_docs/spec.md` §10, `_docs/tasks.md`, `openapi.yaml`, and the repository as of 2026-11-08
+**Based on:** `_docs/spec.md` §10 and `openapi.yaml`
 
-Every section labels what it describes:
+This document holds the rules for how we test: layers, conventions, mocking, edge cases, commands, gates and the Definition of Done. It does not track project status. What's built and which issues are done is in `_docs/tasks.md` §1, and the real test results are what QA reports on each issue.
+
+Every section labels the tools and practices it describes:
 
 - **[Exists]** is in the repository today and works.
 - **[Planned]** is already a backlog task, so it is agreed scope that hasn't been built yet.
@@ -14,23 +16,21 @@ Tools that aren't installed appear only under [Planned] or [Proposed], and the r
 
 ---
 
-## 0. Where the project stands today
+## 0. Tools available
 
-| Area | State |
-| --- | --- |
-| Frontend stack | React 19, TypeScript (`strict`), TanStack Start, Router and Query, Vite 8, Tailwind, Radix/shadcn UI |
-| Frontend tests **[Exists]** | Vitest 4 with jsdom, React Testing Library and `@testing-library/jest-dom`. 4 files, 26 tests, all passing (`npm test`, 2026-11-09) |
-| Test config **[Exists]** | `frontend/vitest.config.ts` (jsdom, globals, `@` alias, includes `src/**/*.{test,spec}.{ts,tsx}`). `frontend/src/test/setup.ts` stubs `window.scrollTo` and `window.matchMedia` |
-| Type check **[Exists]** | `npx tsc --noEmit` passes. There's no npm script for it |
-| Lint **[Exists, failing]** | `npm run lint` fails with 62 Prettier errors and 7 warnings. T01 (#11) fixes this |
-| Data layer **[Exists]** | All data access goes through `VocabService` (`src/services/types.ts`). The implementation is a browser-storage mock (`src/services/mock.ts`). Scheduling rules are pure functions in `src/services/scheduler.ts` |
-| Backend | FastAPI, SQLAlchemy, SQLite and pytest **[Exists]**: skeleton, models, scheduling and the entries endpoints (#2 to #6, #19). Review and dashboard endpoints are **[Planned]** (T09, T10). `uv` is installed (`~/.local/bin`, see `backend/README.md`). 560 tests, all passing (`uv run pytest`, 2026-11-09) |
-| Contract test | **[Planned]** T11 (#12): `openapi.yaml` checked against FastAPI's generated schema |
-| End-to-end | **[Planned]** T14: Playwright isn't installed in the project (no npm or Python package). Chromium binaries in `~/.cache/ms-playwright` come from other Codespace tooling, not from this repo |
-| CI | **[Planned]** T04: there's no `.github/` folder |
-| Coverage tooling | Not installed: there's no `@vitest/coverage-v8` and no `pytest-cov` |
-| Accessibility tooling | Not installed: no axe or similar |
-| Authentication | Out of MVP scope (spec §4). No endpoint requires credentials (`openapi.yaml`) |
+Use only what is listed as installed. Installing anything else needs an issue that allows it (§14).
+
+| Area | Installed and used **[Exists]** | Not installed |
+| --- | --- | --- |
+| Frontend | Vitest 4 with jsdom, React Testing Library, `@testing-library/jest-dom`. Config in `frontend/vitest.config.ts` (includes `src/**/*.{test,spec}.{ts,tsx}`); `frontend/src/test/setup.ts` stubs `window.scrollTo` and `window.matchMedia`. Type check with `npx tsc --noEmit` (no npm script). ESLint with Prettier (`npm run lint`, failing until T01, #11) | |
+| Backend | pytest, FastAPI's `TestClient` (`httpx`), SQLite, `tzdata`. `uv` manages dependencies (see `backend/README.md` Setup) | |
+| Contract test | | **[Planned]** T11 (#12): `openapi.yaml` checked against FastAPI's generated schema |
+| End-to-end | | **[Planned]** T14: Playwright isn't installed in the project (no npm or Python package). Chromium binaries in `~/.cache/ms-playwright` come from other Codespace tooling, not from this repo |
+| CI | | **[Planned]** T04: there's no `.github/` folder |
+| Coverage | | `@vitest/coverage-v8` and `pytest-cov`. **[Proposed]** as a report-only CI step (§12) |
+| Accessibility | | No axe or similar. **[Proposed]** with Playwright (§10) |
+
+Authentication is out of MVP scope (spec §4), so there is nothing to test for it (§9).
 
 ---
 
@@ -70,15 +70,15 @@ it("Remembered streak gives 3, 7, 14, 30, 30 days", () => {
 });
 ```
 
-### Backend [Planned]
+### Backend [Exists]
 
-Spec §6.6 moves scheduling into a backend service (T06, #4). Its tests are written in pytest and **reproduce the same rule table** the frontend tests use. The frontend copy of the rules goes away once the frontend uses the real backend (T13).
+Scheduling is a backend service (`app/services/scheduling.py`, spec §6.6). Its tests in `backend/tests/test_scheduling.py` **reproduce the same rule table** the frontend tests use. The frontend copy of the rules goes away once the frontend uses the real backend (T13).
 
 - The scheduling service takes `now` as an argument or as an injected clock. Tests never patch `datetime` globally.
 - Use `pytest.mark.parametrize` for the interval table, so each row of spec §6.6 is reported as a separate case.
 
 ```python
-# backend/tests/unit/test_scheduling.py  (illustrative, backend does not exist yet)
+# backend/tests/test_scheduling.py  (illustrative; see the real file for names)
 import pytest
 from datetime import datetime, timedelta, timezone
 from app.services.scheduling import next_schedule
@@ -132,7 +132,7 @@ When the real backend arrives (T13), these service-level rules move to backend A
 - Query by role, label and visible text (`getByRole("button", { name: "Reveal answer" })`, `getByLabelText("Meaning (English)")`). Use `data-testid` only when there's no accessible name, for example `card-term`.
 - Prefer `findBy*` and `waitFor` over manual delays.
 
-### API tests [Planned]
+### API tests [Exists]
 
 - Use FastAPI's `TestClient` with a **temporary SQLite database for each test**. Override the database dependency rather than editing global config. Note that `TestClient` needs `httpx` installed.
 - Assert the status code **and** the response body shape for every endpoint.
@@ -231,12 +231,14 @@ The folder is flat: one file per module or resource. Unit tests for a pure servi
 - Use real German data, including the awkward cases: umlauts and ß (`Äpfel`, `die Straße`), multi-word phrases (`Feierabend machen`), and articles (`die Sehnsucht`).
 - **[Proposed]** Add a `src/test/factories.ts` with a `makeEntry(overrides)` helper only when 3 or more test files build `VocabularyEntry` objects by hand. Until then, create entries through the service, because that also runs the real scheduling logic.
 
-### Backend [Proposed for T03 and T05]
+### Backend [Exists]
 
-- Use pytest fixtures in `conftest.py`, not a factory library. The domain has two models, so `factory_boy` would add a dependency without real benefit.
+- Use the pytest fixtures in `backend/tests/conftest.py`, not a factory library. The domain has two models, so `factory_boy` would add a dependency without real benefit.
   - `client` is a `TestClient` with a temporary SQLite database.
-  - `clock` is a controllable clock injected into the app, with `advance(days=…)`.
-  - `make_entry(**overrides)` creates an entry through the API (or the service) and returns the response JSON.
+  - `clock` is a controllable clock injected into the app.
+  - `make_entry` creates an entry through the API and returns the response JSON.
+  - `db` and `session_factory` give direct database access for setting up state the API can't create.
+- Reuse helpers from existing test files by importing them by name (for example from `test_entries.py`), rather than copying them.
 - Each test gets its own database. Tests never read or write the development database (T03 acceptance criterion).
 - Store and compare timestamps in UTC. Assert ISO 8601 strings that include a timezone.
 
@@ -253,9 +255,9 @@ The folder is flat: one file per module or resource. Unit tests for a pure servi
 | Router | Mock `Link` and `useNavigate` from `@tanstack/react-router` (`importOriginal`, then override). Assert on `navigate` calls instead of rendering a full router | [Exists] |
 | Toasts | Use `vi.spyOn(toast, "error")` to assert error messages | [Exists] |
 | Browser APIs jsdom lacks | Stub them in `src/test/setup.ts` only (`scrollTo`, `matchMedia`) | [Exists] |
-| Clock | Inject it: `createMockService({ now })` on the frontend, a clock dependency on the backend. Use `vi.useFakeTimers()` only for timer-driven UI behaviour, and restore the real timers afterwards | [Exists] / [Proposed] |
+| Clock | Inject it: `createMockService({ now })` on the frontend, the `clock` fixture overriding the app's clock dependency on the backend. Use `vi.useFakeTimers()` only for timer-driven UI behaviour, and restore the real timers afterwards | [Exists] |
 | Scheduler and domain rules | **Never mock.** They're the product | Rule |
-| Database (backend) | **Never mock.** Use a real temporary SQLite database. The cascade delete and foreign-key behaviour only exist in the database | [Proposed] |
+| Database (backend) | **Never mock.** Use a real temporary SQLite database. The cascade delete and foreign-key behaviour only exist in the database | Rule |
 | HTTP client (frontend, after T12) | Test the HTTP client against recorded request and response shapes from `openapi.yaml`, using `vi.spyOn(globalThis, "fetch")`. Don't add MSW unless several test files end up needing realistic network behaviour | [Proposed] |
 
 Always restore mocks: `afterEach(() => { cleanup(); vi.restoreAllMocks(); })`. Every existing test file does this.
@@ -268,7 +270,9 @@ Always restore mocks: `afterEach(() => { cleanup(); vi.restoreAllMocks(); })`. E
 
 Every rule below needs at least one test at the layer shown. This list replaces a coverage percentage. QA checks it on every change that touches these areas.
 
-| Rule (spec) | Layer | Current coverage |
+The last column names where the covering tests are, so QA can check that none was lost. The engineer updates it in the task that adds or moves those tests. Name tests and files; don't record counts or progress notes here.
+
+| Rule (spec) | Layer | Covered by |
 | --- | --- | --- |
 | A blank or whitespace-only term is rejected (§6.1) | Service/API, UI | Service ✓, but asserts only `toThrow()` (see 8.3). API ✓ for create and update, asserting the 422 `loc` (`test_entries.py`, #5, #6) |
 | An entry without a meaning is incomplete and not in review (§6.1, §8.3) | Service/API, E2E | Service ✓. API ✓ that it is unscheduled (null `next_review_at`, #5, #6). API ✓ that it is not in the review queue and can't be reviewed (409), including a whitespace-only stored meaning and a meaning cleared with `PUT` (`test_queue_holds_exactly_the_due_complete_entries`, `test_entry_whose_meaning_is_cleared_leaves_the_queue`, `test_incomplete_entry_cannot_be_reviewed`, `test_whitespace_only_stored_meaning_cannot_be_reviewed` in `test_reviews.py`, #7) |
@@ -296,7 +300,7 @@ The engineer tests the relevant ones, and QA checks they're tested. If the PM li
 - **Stale state:** an entry is deleted or loses its meaning while it's in a review session (covered for the queue in `review-queue.test.tsx`).
 - **Unknown IDs:** get, update, delete or review a non-existent ID.
 - **Double submission:** clicking an outcome twice records one review.
-- **Large inputs:** a very long term or meaning still renders and saves. **[Proposed]** PM decides on length limits when grooming T05.
+- **Large inputs:** the backend limits field lengths (`MAX_LENGTHS` in `app/schemas/entry.py`). Test a value exactly at the limit and one character over, and that a long value still renders in the UI.
 
 ### 8.3 Error handling rules
 
@@ -425,7 +429,7 @@ A task's testing is done when all of these are true:
 
 ## 14. How the PM, Engineer and QA agents use this document
 
-These guidelines sit alongside the role files in `_docs/team/` and don't replace them. The Software Engineer and QA role files reference this document directly. `_docs/process.md` links it for everyone.
+This document sits alongside the role files in `_docs/team/` and don't replace them. The Software Engineer and QA role files reference this document directly. `_docs/process.md` links it for everyone.
 
 ### PM (optional)
 
@@ -440,7 +444,7 @@ The PM role file doesn't require this document. It still helps when grooming to 
 
 ### QA Engineer (`_docs/team/qa-engineer.md`)
 
-- Run the commands in §11 for every area the change touches, and report them exactly as run: `npm test`, 26 passed, 0 failed.
+- Run the commands in §11 for every area the change touches, and report them exactly as run, with the real counts, for example: `uv run pytest`, 735 passed, 0 failed.
 - Check each acceptance criterion against running code, then check the tests against §8.1 and §8.2. List any case the criteria describe that no test covers, as the role file requires. A missing test for an acceptance criterion is a finding, but the verdict is still based on the criteria and the running code.
 - For UI changes, do the manual keyboard check (§10) and record it.
 - Don't fix tests or code. Report findings in the issue comment.
@@ -449,5 +453,6 @@ The PM role file doesn't require this document. It still helps when grooming to 
 
 ## 15. Keeping this document current
 
-- Update this document as part of the task that changes the testing setup. In practice that means T01, T03, T04, T11 and T14. Move items from [Planned] or [Proposed] to [Exists] at that point.
+- Update this document as part of the task that changes the testing setup: a new tool, layer or convention. In practice that means T01, T04, T11 and T14. Move items from [Planned] or [Proposed] to [Exists] at that point, including the §0 table.
+- Don't record project status, issue progress or test counts here. Project status goes in `_docs/tasks.md` §1; test results go in the issue comment.
 - Keep it short. If a section grows into a tutorial, link to the tool's docs instead.

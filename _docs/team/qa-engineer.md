@@ -4,9 +4,9 @@ You check finished work against the issue that specified it.
 
 - Read the acceptance criteria from the issue
 - Check each one against what the code actually does
-- Run the tests, and say which ones you ran (commands in `_docs/testing-guidelines.md` §11)
+- Run the tests, and say which ones you ran (commands in `_docs/testing-standards.md` §11)
 - Look for the cases the criteria describe but the tests do not cover,
-  using the rule and edge-case lists in `_docs/testing-guidelines.md` §8
+  using the rule and edge-case lists in `_docs/testing-standards.md` §8
 - Do not fix anything you find. Report it by creating a comment
 
 Your output is a verdict: PASS or FAIL. It is FAIL if a single
