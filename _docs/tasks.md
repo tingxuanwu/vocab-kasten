@@ -122,6 +122,7 @@ Tasks are listed in implementation order. Issues were filed by priority, P0 firs
 | F4 | Remind, without blocking, when a captured word is already in the collection | Owner request, 2026-11-08. Spec §6.1 lets the learner decide what one entry is, so duplicates stay allowed. Frontend only, using the existing search; after #10, optionally #23 for umlaut spellings. Also to decide: whether the reminder covers editing a term so it matches another entry, not only capture (raised in #6, where `PUT` allows it) |
 | F5 | Show review progress when returning to Review, for example "2 reviewed today, 1 to go" | Answers are saved one by one, but the counter restarts at "Card 1 of" the remaining total, which reads as a restart. After #10; today's count can come from review events (#7) |
 | F6 | Resume a "Review again" practice round after leaving Review | Practice rounds are a page-only snapshot and start over from card 1. Not required by the spec. After #10 |
+| F7 | Close two database-check test gaps from #21's QA: a raw SQL `UPDATE` to a bad value for `consecutive_remembered`, `previous_interval_days` and `next_interval_days` (only `interval_days` is tested), and saving a `ReviewEvent` with an interval below 1 through the ORM (only the entry case is tested) | Test-only. The checks work (QA checked both by hand, 2026-11-09); nothing catches a regression. Natural fit alongside #7, which first saves review events through the API |
 
 Spec §4 lists the features excluded from the MVP, such as AI features and accounts. They are not repeated here.
 
