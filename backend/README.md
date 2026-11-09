@@ -70,11 +70,13 @@ app/
   services/     scheduling rules (scheduling.py): complete, due, intervals; pure, `now` passed in
   api/          routers, one module per resource (#5 to #8)
     entries.py  POST, GET /api/entries (list and search), and GET, PUT, DELETE /api/entries/{id}
+    reviews.py  POST /api/entries/{id}/reviews, GET /api/review-queue and GET /api/review-events
 tests/
   conftest.py   settings, client, clock, make_entry, session_factory and db fixtures with a temporary database
   test_entries.py  create, get, list, search, update and delete entries through the API, incl. the delete cascade
+  test_reviews.py  submit reviews, the review queue and review events through the API
   test_database.py  database URL, startup errors, SQLite setup
-  test_models.py   tables, constraints (incl. interval checks), cascade deletes, text and timestamps
+  test_models.py   tables, constraints (incl. interval and count checks), cascade deletes, text and timestamps
   test_schemas.py  validation, JSON output and the match with openapi.yaml
   test_scheduling.py  scheduling rules with a fixed `now`, no database
 ```
@@ -102,3 +104,6 @@ tests/
 - Search (`GET /api/entries?search=…`) filters in Python, not SQL: the value is stripped, and `term` and `meaning` are compared with `str.lower()` as plain substrings. So `ÄPFEL` finds `Äpfel`, `%` and `_` match literally, `ß` isn't treated as `ss`, and it works the same on any database. The list is sorted newest first, by `created_at` and then `id`, both descending.
 - `GET /api/entries/{id}` takes the ID as a string and only looks up canonical decimal IDs that fit in a 64-bit signed integer. Anything else (`01`, `+1`, `abc`, ...) is a 404, never a 422.
 - `PUT /api/entries/{id}` replaces every editable field: an omitted optional field becomes null, and an omitted meaning makes the entry incomplete. Server-owned fields in the body (`id`, timestamps, schedule) and unknown fields are ignored, not checked. `updated_at` is set to "now"; `created_at` never changes. The schedule changes only through `schedule_after_edit` in `app/services/scheduling.py`, called with the stored and new meanings and the stored schedule before anything is modified, and its result is stored as is: the endpoint doesn't validate or repair stored values, so a complete entry stored without a schedule keeps it on a meaning change. Review events are kept on update. `PUT` and `DELETE` use the same canonical-ID rule as `GET` (404 otherwise), and `PUT` validates the body first, so an invalid body to an unknown ID is a 422.
+- `POST /api/entries/{id}/reviews` reschedules only through `schedule_after_review` in `app/services/scheduling.py`, called before anything on the entry changes. A review changes only `interval_days`, `consecutive_remembered` and `next_review_at`; `updated_at` stays, because it records the learner's last edit. The new schedule and the review event are saved in one commit, so if storing the event fails, the schedule is unchanged. Entries that are not yet due are accepted ("Review again"); an entry without a meaning returns 409, an unknown or non-canonical ID 404, and an invalid body 422 (checked first). "Now" is read once per request, so the event's `reviewed_at` and the new `next_review_at` come from the same instant. Every submission is a separate review; nothing is deduplicated.
+- `GET /api/review-queue` returns the entries `is_due` accepts (complete by the service's blank check, `next_review_at` at or before now), ordered by `next_review_at` and then `id`, both ascending.
+- `GET /api/review-events` lists events by `reviewed_at` and then `id`, both ascending. `entry_id` filters by entry; an empty value returns every event, and an unknown or non-canonical value returns `[]`, never a 422.
