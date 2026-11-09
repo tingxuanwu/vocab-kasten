@@ -83,9 +83,11 @@ def get_review_queue(db: DbSession, now: Now) -> list[VocabularyEntry]:
     operation_id="listReviewEvents",
     summary="List review events",
 )
-def list_review_events(db: DbSession, entry_id: str | None = None) -> list[ReviewEvent]:
+def list_review_events(db: DbSession, entry_id: str = "") -> list[ReviewEvent]:
+    # A plain `str` default (not `str | None`) keeps the generated schema at `type: string`.
+    # An empty entry_id means no filter, as in the frontend mock (`!entryId`), and an ID no
+    # entry can have means no events, never a 422.
     query = select(EventModel).order_by(EventModel.reviewed_at, EventModel.id)
-    # An empty entry_id means no filter, as in the frontend mock (`!entryId`).
     if entry_id:
         key = _parse_id(entry_id)
         if key is None:
