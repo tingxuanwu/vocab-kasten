@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   isComplete,
@@ -62,12 +62,18 @@ function ReviewPage() {
     onError: () => toast.error("Couldn't load your review cards. Please try again."),
   });
 
+  // Set synchronously on click: the outcome buttons are disabled while a review is pending,
+  // but only from the next render, so a fast second click would otherwise record twice.
+  const answering = useRef(false);
   const submit = useMutation({
     mutationFn: ({ id, result }: { id: string; result: ReviewResult }) =>
       services.submitReview(id, result),
     onSuccess: () => {
       setDone((d) => d + 1);
       nextCard();
+    },
+    onSettled: () => {
+      answering.current = false;
     },
     onError: (error) => {
       // Deleted (404) or lost its meaning (409) in another browser: asking again can't
@@ -88,6 +94,12 @@ function ReviewPage() {
     qc.invalidateQueries({ queryKey: queryKeys.stats });
     qc.invalidateQueries({ queryKey: queryKeys.all });
   }
+
+  const answer = (id: string, result: ReviewResult) => {
+    if (answering.current) return;
+    answering.current = true;
+    submit.mutate({ id, result });
+  };
 
   if (q.isLoading) return <Loading />;
   if (q.error) return <ErrorNote message="Couldn't load your review cards." />;
@@ -159,14 +171,14 @@ function ReviewPage() {
           <button
             className={btn.outline}
             disabled={submit.isPending}
-            onClick={() => submit.mutate({ id: card.id, result: "again" })}
+            onClick={() => answer(card.id, "again")}
           >
             Again
           </button>
           <button
             className={btn.success}
             disabled={submit.isPending}
-            onClick={() => submit.mutate({ id: card.id, result: "remembered" })}
+            onClick={() => answer(card.id, "remembered")}
           >
             Remembered
           </button>
