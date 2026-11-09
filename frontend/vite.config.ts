@@ -15,4 +15,13 @@ export default defineConfig({
     // nitro/vite builds from this
     server: { entry: "server" },
   },
+  vite: {
+    server: {
+      // Dev only: the browser calls same-origin /api and Vite forwards it to the backend,
+      // keeping the /api prefix (the backend serves under /api).
+      proxy: {
+        "/api": { target: "http://localhost:8000" },
+      },
+    },
+  },
 });
