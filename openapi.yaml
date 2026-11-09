@@ -276,7 +276,8 @@ paths:
       summary: Get dashboard statistics
       description: |
         All values are derived from entries and review events. The reporting window is
-        the last seven calendar days in the given time zone, including today.
+        the ISO calendar week, Monday to Sunday, in the given time zone, that contains
+        today. Only reviews from Monday to today count; days after today have a count of 0.
       parameters:
         - name: timezone
           in: query
@@ -462,10 +463,10 @@ components:
         reviewed_this_week:
           type: integer
           minimum: 0
-          description: Distinct entries reviewed in the window. A word reviewed repeatedly counts once.
+          description: Distinct entries reviewed from Monday to today in the current calendar week. A word reviewed repeatedly counts once.
         weekly_activity:
           type: array
-          description: Exactly seven days, oldest first, including days with a count of 0
+          description: Exactly seven days of the current calendar week, Monday first through Sunday, including days with a count of 0. Days after today have a count of 0.
           minItems: 7
           maxItems: 7
           items:
@@ -474,13 +475,13 @@ components:
         total_entries: 5
         reviewed_this_week: 2
         weekly_activity:
-          - { date: '2026-11-01', count: 0 }
           - { date: '2026-11-02', count: 3 }
           - { date: '2026-11-03', count: 0 }
           - { date: '2026-11-04', count: 0 }
           - { date: '2026-11-05', count: 1 }
           - { date: '2026-11-06', count: 0 }
           - { date: '2026-11-07', count: 0 }
+          - { date: '2026-11-08', count: 0 }
     DailyActivity:
       type: object
       required: [date, count]

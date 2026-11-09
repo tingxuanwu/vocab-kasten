@@ -108,7 +108,7 @@ The project has three kinds of integration test. The table shows what each one p
 | --- | --- | --- | --- |
 | **Service tests** | Business rules across a whole operation: create, update, review, delete, search, dashboard | `src/services/services.test.ts` against `createMockService` | [Exists] |
 | **Component and route tests** | A route renders the right state and calls the service correctly: loading, empty, error, navigation, query caching | `src/test/*.test.tsx` | [Exists] |
-| **API tests** | HTTP endpoints, validation, status codes, persistence and cascade deletes against a real SQLite database | `backend/tests/api/` | [Planned] T03 to T10 |
+| **API tests** | HTTP endpoints, validation, status codes, persistence and cascade deletes against a real SQLite database | `backend/tests/test_entries.py`, `test_reviews.py`, `test_dashboard.py` | [Exists] (#5 to #8) |
 | **Contract test** | `openapi.yaml` and FastAPI's generated schema agree | `backend/tests/contract/` | [Planned] T11 (#12) |
 
 ### Service tests [Exists]
@@ -150,7 +150,7 @@ def client(tmp_path):
 ```
 
 ```python
-# backend/tests/api/test_entries_delete.py  (illustrative)
+# backend/tests/test_entries.py  (illustrative)
 def test_deleting_an_entry_also_deletes_its_review_events(client, make_entry, clock):
     entry = make_entry(term="Haus", meaning="house")
     clock.advance(days=1)
@@ -194,15 +194,23 @@ Use the paths and status codes defined in `openapi.yaml`, not the ones in this e
 - If a file was written for an issue, its header comment links the issue (`// Issue #1: …`).
 - **[Proposed]** When `services.test.ts` grows past about 200 lines, split it into `scheduler.test.ts` and `mock.test.ts`, named after the file each one tests.
 
-### Backend [Proposed for T03]
+### Backend [Exists]
 
 ```
 backend/tests/
-  conftest.py          # client, db, clock, make_entry fixtures
-  unit/                # pure functions, no DB
-  api/                 # one file per resource: test_entries.py, test_reviews.py, test_dashboard.py
-  contract/            # openapi.yaml vs generated schema (T11)
+  conftest.py          # settings, client, clock, make_entry, db, session_factory fixtures
+  test_app.py          # app factory and startup
+  test_cors.py         # CORS settings
+  test_database.py     # database URL, startup errors, SQLite setup
+  test_models.py       # tables, constraints, cascades
+  test_schemas.py      # validation, JSON output, match with openapi.yaml
+  test_scheduling.py   # pure scheduling rules, no DB
+  test_entries.py      # /api/entries through the API
+  test_reviews.py      # reviews, review queue and review events through the API
+  test_dashboard.py    # dashboard service (no DB) and /api/dashboard through the API
 ```
+
+The folder is flat: one file per module or resource. Unit tests for a pure service sit in its own file (`test_scheduling.py`) or in a section of the resource's file (`test_dashboard.py`).
 
 - Test function names state the behaviour: `test_blank_meaning_makes_entry_incomplete_and_clears_next_review`.
 - Use one `assert` concept per test. Several asserts about the same outcome are fine.
@@ -273,7 +281,7 @@ Every rule below needs at least one test at the layer shown. This list replaces 
 | Search is case-insensitive over term and meaning, including incomplete entries and German characters (§6.4, `openapi.yaml`) | Service/API | Service ✓. API ✓, including `ÄPFEL` finding `Äpfel` (`test_search_ignores_case_for_umlauts`, #5) |
 | Revealing the answer isn't a review. Only an outcome counts (§6.5) | Component | ✓ (`review-queue.test.tsx`) |
 | Finished cards don't come back on a revisit (#1) | Component | ✓ |
-| Dashboard stats are derived, counting the last 7 days with each word once (§6.7) | Service/API | Service ✓ |
+| Dashboard stats are derived, counting the current calendar week (Monday to today, in the requested time zone) with each word once (§6.7) | Unit, Service/API | Service ✓. Unit ✓ for the week and day assignment without a database (`test_week_is_monday_to_sunday_around_a_saturday`, `test_service_counts_distinct_entries_and_every_event_per_day`, `test_service_ignores_events_before_monday_and_after_today` in `test_dashboard.py`, #8). API ✓ (`test_word_reviewed_three_times_counts_once_but_each_review_counts_on_its_day`, `test_total_counts_complete_and_incomplete_entries`, `test_entry_that_lost_its_meaning_still_counts_its_reviews_and_in_the_total`, `test_deleted_entry_events_no_longer_count`, `test_both_values_reset_when_the_week_rolls_over_on_monday`, `test_time_zone_puts_today_in_a_different_week`, `test_week_with_the_spring_daylight_saving_change`, `test_week_with_the_autumn_daylight_saving_change`, `test_dashboard_is_repeatable_and_stores_nothing` in `test_dashboard.py`, #8) |
 | Submitted text is preserved without rewriting (§6.1) | Service/API | Service ✓. API ✓ for create and update (#5, #6) |
 
 ### 8.2 Edge cases to consider for every task
@@ -282,7 +290,7 @@ The engineer tests the relevant ones, and QA checks they're tested. If the PM li
 
 - **Blank vs. empty vs. null:** `""`, `"   "`, `null` and a missing field, for `term` and `meaning`.
 - **Time boundaries:** an entry due exactly at "now" counts as due (`<=`). Check the moment just before and just after.
-- **Week boundaries:** a review 6 days and 23 hours ago counts, and one 7 days ago doesn't. Check across midnight in local time, because `weekly_activity` dates are local.
+- **Week boundaries:** the week is the calendar week, Monday to Sunday, in local time. A review at Monday 00:00 local counts, and one at Sunday 23:59:59 local the day before doesn't. Check across midnight in local time, because `weekly_activity` dates are local, and on the Monday the week rolls over (both values reset). Elapsed time doesn't decide: a review last Sunday, 24 hours ago, doesn't count on Monday.
 - **Unicode:** umlauts, ß, case folding (`ÄPFEL`), and leading or trailing whitespace in search.
 - **Search wildcards:** searching for `%` or `_` matches those characters literally (backend `LIKE` escaping).
 - **Stale state:** an entry is deleted or loses its meaning while it's in a review session (covered for the queue in `review-queue.test.tsx`).
@@ -365,7 +373,7 @@ The MVP is a single-user app with no auth or secrets, so the risks are mostly in
 | Install `uv` (Codespace) | See `backend/README.md` Setup |
 | Install dependencies | `uv sync` |
 | Run all tests | `uv run pytest` |
-| One file or test | `uv run pytest tests/api/test_entries.py -k cascade` |
+| One file or test | `uv run pytest tests/test_entries.py -k review_events` |
 | Stop at first failure, verbose | `uv run pytest -x -vv` |
 
 ### End-to-end [Planned] (after T14)

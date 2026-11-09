@@ -16,5 +16,5 @@ class DailyActivity(BaseModel):
 class DashboardStats(BaseModel):
     total_entries: NonNegativeInt
     reviewed_this_week: NonNegativeInt
-    # Exactly seven days, oldest first (openapi.yaml).
+    # Exactly seven days, Monday to Sunday (openapi.yaml).
     weekly_activity: Annotated[list[DailyActivity], Field(min_length=7, max_length=7)]
