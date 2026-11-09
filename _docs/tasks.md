@@ -1096,7 +1096,7 @@ Time zones
 Time zone data (`tzdata`)
 
 - [ ] `tzdata` is a runtime dependency: it is listed in `[project] dependencies` in `backend/pyproject.toml` (not in the `dev` group) and locked in `backend/uv.lock`
-- [ ] Time zones work without system time zone data: a test runs `sys.executable` in a subprocess with `PYTHONTZPATH` set to an empty temporary directory and checks that `ZoneInfo("Europe/Berlin")` loads, that `2026-01-09T23:30:00Z` converts to `2026-01-10` in it, and that `"Europe/Berlin"` is in `zoneinfo.available_timezones()`, so both the conversion and the 422 validation work from the `tzdata` package alone. The subprocess also checks that `zoneinfo.TZPATH` is empty, so the test cannot pass by reading the system data
+- [ ] Time zones work without usable system time zone data, from the `tzdata` package alone. A test runs `sys.executable` in a subprocess, once with `PYTHONTZPATH=""` (empty string, so `zoneinfo.TZPATH` is `()` and no system directory is searched; the subprocess asserts this) and once with `PYTHONTZPATH` set to an empty temporary directory (so `zoneinfo.TZPATH` is `("<that dir>",)`, which holds no zone files). In both runs `ZoneInfo("Europe/Berlin")` loads, `2026-01-09T23:30:00Z` converts to the date `2026-01-10` in it, and `"Europe/Berlin"` is in `zoneinfo.available_timezones()`, so both the conversion and the 422 validation work
 
 Docs
 
