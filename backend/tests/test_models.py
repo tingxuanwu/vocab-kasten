@@ -1,6 +1,7 @@
 # Issue #3: SQLAlchemy models for vocabulary entries and review events, against a real
 # temporary SQLite database (the `db` and `session_factory` fixtures in conftest.py).
 import sqlite3
+from contextlib import closing
 import subprocess
 import sys
 import warnings
@@ -398,7 +399,7 @@ CHECK_NAMES = {
 
 
 def table_sql(database_path) -> dict[str, str]:
-    with sqlite3.connect(database_path) as conn:
+    with closing(sqlite3.connect(database_path)) as conn:
         rows = conn.execute(
             "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name != 'sqlite_sequence'"
         ).fetchall()
@@ -543,7 +544,7 @@ OLD_TABLES_SQL = [
 
 def test_a_database_file_with_the_old_tables_starts_and_is_left_unchanged(tmp_path):
     database_path = tmp_path / "before-21.db"
-    with sqlite3.connect(database_path) as conn:
+    with closing(sqlite3.connect(database_path)) as conn, conn:
         for statement in OLD_TABLES_SQL:
             conn.execute(statement)
         conn.execute(
@@ -552,7 +553,6 @@ def test_a_database_file_with_the_old_tables_starts_and_is_left_unchanged(tmp_pa
             "VALUES ('gemütlich', 'cosy', '2026-11-01 09:30:00.000000', '2026-11-01 09:30:00.000000', "
             "'2026-11-02 09:30:00.000000', 1, 0)"
         )
-    conn.close()
     before = table_sql(database_path)
 
     # Any warning during startup fails the test; create_all must skip the existing tables quietly.
