@@ -250,9 +250,14 @@ paths:
         - name: entry_id
           in: query
           required: false
-          description: Only return events for this entry. An unknown ID returns an empty list.
+          description: |
+            Only return events for this entry. An unknown ID returns an empty list.
+            Omitting the parameter returns every event. An empty or whitespace-only value
+            returns 422.
           schema:
             type: string
+            minLength: 1
+            pattern: '\S'
       responses:
         '200':
           description: Review events
