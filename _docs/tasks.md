@@ -147,6 +147,7 @@ Tasks are listed in implementation order. Issues were filed by priority, P0 firs
 | F10 | Protect the app before any shared or public deployment: an access gate at the hosting layer, or real accounts | No authentication in the MVP (spec §4). Only needed if someone else could reach the app |
 | F11 | Personal production setup with Docker Compose, separate from development: built frontend behind a reverse proxy that forwards `/api` (like the dev proxy), backend without reload, and its own database in a volume, configured by environment variables; development keeps its own database | Owner wants to run it as a personal app and practise dev vs. prod. Needs F1 first (the Lovable build config targets Cloudflare by default) and F2 first (so updates keep the data). After #10 |
 | F12 | User accounts: register, log in and log out with session cookies (`HttpOnly`, same origin through the proxy), passwords hashed with a vetted library (e.g. argon2), every entry owned by a user, and each user sees only their own data. Not included at first: password reset by email, third-party login, email verification | Owner decision 2026-11-09: post-MVP feature, also as practice. Not in the MVP (spec §4), so add an Accounts section to the spec first. Needs #10 and F2 first (a new `users` table and `user_id` on entries, keeping existing words by assigning them to the first account); can come before or after F11: a local production setup on your own machine doesn't need login, only a shared or public one does (F10). Tests per `_docs/testing-standards.md` §9 (401 without login, 404 for another user's entries). Covers the "real accounts" option of F10 |
+| F13 | Warn when an entry was changed in another window or tab since it was loaded, instead of the last save silently winning | Proposed during #10's grooming, 2026-11-09; owner agreed it is a follow-up. Today the last save wins (#10). Needs a way to detect the change, such as comparing `updated_at` on save |
 
 Spec §4 lists the features excluded from the MVP, such as AI features and accounts. They are not repeated here.
 
@@ -1426,7 +1427,10 @@ Then, all through the dev server's proxy on port 8080, record commands and respo
 10. Stop the backend and visit each page: each shows its error message within a few seconds, no blank page. Try to capture a word: an error toast, and the text stays in the field. Start the backend and reload: everything works again
 11. Keyboard only: capture a word with Enter, reveal and answer a card with Tab and Enter
 
-## Decisions made while the owner was away (to review)
+## Owner decisions, 2026-11-09
+
+The owner reviewed and accepted these.
+
 
 1. **No mock fallback.** The app always uses the backend. If it is down, pages show their error, never seed data or a silent switch back to browser storage (fail-closed). Example: with uvicorn stopped, the Vocabulary page says "Couldn't load your vocabulary." instead of showing the five seed words
 2. **`mock.ts` stays, as a test double only.** Component tests keep using `createMockService` through `vi.spyOn(services, …)` (testing standards §7), which keeps them fast and deterministic. Its `localStorage` and latency options go, since nothing in the app uses them. Old browser data is left in place, unused (F3)
@@ -1434,7 +1438,7 @@ Then, all through the dev server's proxy on port 8080, record commands and respo
 4. **Upcoming days on the dashboard.** Days after today show only a faded weekday label, no bar, no number and no grey stub, so "not yet" looks different from "no reviews". Example: on Monday 9 November, Monday shows its bar or stub and Tuesday to Sunday are faded. "Today" is the browser's local date, the same zone the dashboard request sends
 5. **One retry, and only for temporary failures.** With the backend down, the error appears after about 2 seconds instead of about 7. A 404 or 422 is never retried, because asking again gives the same answer
 6. **Changes made in another browser.** Deleting an already deleted entry counts as done ("This entry was already deleted.", back to the list) instead of an error that can never succeed. Saving to a deleted entry shows "This entry no longer exists." and keeps the text so it can be copied. A review card that was deleted or lost its meaning elsewhere is skipped with a message, so the session can't get stuck on it
-7. **The edit form isn't refilled in the background.** Once loaded, what the learner types isn't replaced by a refetch; the last save wins. Example: editing `Äpfel` in one window while another window changes it, then switching back, keeps the typing. Detecting such conflicts is follow-up F14
+7. **The edit form isn't refilled in the background.** Once loaded, what the learner types isn't replaced by a refetch; the last save wins. Example: editing `Äpfel` in one window while another window changes it, then switching back, keeps the typing. Detecting such conflicts is follow-up F13
 8. **Spec §6.7 wording.** "The last seven days" becomes the calendar week, matching #8's decision; no behaviour change beyond #8
 
 ## Out of scope
@@ -1443,8 +1447,8 @@ Then, all through the dev server's proxy on port 8080, record commands and respo
 - Automated browser tests, moved to T14 (Playwright, deferred, see the [backlog](https://github.com/tingxuanwu/vocab-kasten/blob/main/_docs/tasks.md#3-prioritized-backlog))
 - The "Loading…" flash on every search keystroke, now longer with real latency: #15 (T17)
 - Remaining Lovable text in `frontend/AGENTS.md` and elsewhere: #13 (T15). How to run both servers in the README: #14 (T16)
-- A text alternative for the chart that reads out each day's count: F13 (proposed)
-- Warning when an entry was changed in another window since it was loaded: F14 (proposed)
+- A text alternative for the chart that reads out each day's count: not needed for the MVP (owner, 2026-11-09). The chart keeps its `aria-label`
+- Warning when an entry was changed in another window since it was loaded: F13
 - Progress on return, resuming a practice round, session size: F5, F6, F8
 - A production build or a proxy for `vite preview`: F11
 - A different message for "server unreachable" than for other errors. Not a follow-up: the existing generic messages meet spec §7 (decided in #9)
