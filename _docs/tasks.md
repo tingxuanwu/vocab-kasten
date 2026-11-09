@@ -1032,86 +1032,94 @@ Tests and docs
 
 ## Goal
 
-`GET /api/dashboard` returns the three values the dashboard shows (spec §6.7): how many entries exist, how many distinct words were reviewed in the last seven days, and how many reviews happened on each of those seven days. Every value is computed from `vocabulary_entries` and `review_events` on each request, and days are calendar days in the time zone the client passes (`openapi.yaml` `getDashboardStats`).
+`GET /api/dashboard` returns the three values the dashboard shows (spec §6.7): how many entries exist, how many distinct words were reviewed in the current calendar week, and how many reviews happened on each day of that week. Every value is computed from `vocabulary_entries` and `review_events` on each request. Days and the week are calendar days in the time zone the client passes (`openapi.yaml` `getDashboardStats`).
 
-**Definitions** (from `openapi.yaml`; items marked *Recommended* are the PM's proposal and wait for the owner's decision):
+**Definitions** (owner decisions, 2026-11-09):
 
 - **Today** is the date of the injected "now" (`get_now`) in the requested zone. With no `timezone` parameter the zone is `UTC`.
-- **The window** is the seven calendar dates from today minus 6 days to today, in that zone. An event belongs to the window if `reviewed_at`, converted to that zone, falls on one of these dates. It is not "the last 168 hours", and not the Monday-to-Sunday week. *(Recommended: rolling seven days, as `openapi.yaml`, the chart and the mock already do. Owner to confirm, Q1.)*
-- **`total_entries`**: every row in `vocabulary_entries`, complete and incomplete, regardless of the window.
-- **`reviewed_this_week`**: the number of distinct `vocabulary_entry_id` values among events in the window.
-- **`weekly_activity`**: seven `{date, count}` items, one per window date, oldest first, ending with today; `count` is the number of events on that date (every repeat counts). Dates without events have `count: 0`.
+- **This week** is the ISO calendar week, Monday to Sunday, in that zone, that contains today. It is not a rolling seven days and not "the last 168 hours". An event belongs to a date if `reviewed_at`, converted to the zone, falls on that date.
+- **Counted events** are those on the dates from Monday to today. Reviews cannot be in the future through the API. If a future-dated event is stored anyway (for example through the database), it counts if its date is today, and does not count at all if its date is after today, so days after today always have `count: 0`.
+- **`total_entries`**: every row in `vocabulary_entries`, complete and incomplete, regardless of the week.
+- **`reviewed_this_week`**: the number of distinct `vocabulary_entry_id` values among counted events. A word reviewed several times counts once.
+- **`weekly_activity`**: exactly seven `{date, count}` items, Monday first through Sunday. `count` is the number of counted events on that date (every repeat counts). Days without events, including days after today, have `count: 0`.
 - **Not returned** (spec §6.7): no study-days metric, no due-today count, no accuracy or recall percentage, no new-words-this-week metric, and no motivational message (the message is static frontend text). The response has exactly the three fields of `DashboardStats`.
 
 ## Acceptance criteria
 
-The clock fixture starts at `2026-01-10T12:00:00Z`; examples use it, or `clock.advance(...)` from it. "Event at T" means a `ReviewEvent` row with `reviewed_at` T, submitted through `POST /api/entries/{id}/reviews` at that clock time or added through the `db` fixture.
+The clock fixture starts at `2026-01-10T12:00:00Z`, a Saturday, in the week Monday `2026-01-05` to Sunday `2026-01-11`. Examples use it, or `clock.advance(...)` from it. "Event at T" means a `ReviewEvent` row with `reviewed_at` T, submitted through `POST /api/entries/{id}/reviews` at that clock time or added through the `db` fixture.
 
 Route and shape
 
 - [ ] `GET /api/dashboard` returns 200 with exactly the keys `total_entries`, `reviewed_this_week` and `weekly_activity`, and each `weekly_activity` item has exactly `date` (a `YYYY-MM-DD` string) and `count`
 - [ ] The generated OpenAPI schema has the route under tag `Dashboard`, with `operationId` `getDashboardStats`, an optional string query parameter `timezone`, a 200 response of `DashboardStats` and a 422 response
-- [ ] An empty database returns `total_entries: 0`, `reviewed_this_week: 0` and the seven dates `2026-01-04` to `2026-01-10`, each with `count: 0`
+- [ ] An empty database returns `total_entries: 0`, `reviewed_this_week: 0` and the seven dates `2026-01-05` to `2026-01-11`, each with `count: 0`
 
 Total
 
 - [ ] `total_entries` counts complete and incomplete entries: two entries with a meaning and one captured without (`Äpfel`) give 3
-- [ ] `total_entries` counts entries that were never reviewed and entries created at any time, so it does not depend on the window
+- [ ] `total_entries` counts entries that were never reviewed and entries created in earlier weeks, so it does not depend on the week
 - [ ] Deleting an entry lowers `total_entries` by one on the next request
 
 Reviewed this week and daily activity
 
 - [ ] One word reviewed three times on one day and a second word reviewed once give `reviewed_this_week: 2`, and that day's `count: 4`
-- [ ] One word reviewed on three different days of the window gives `reviewed_this_week: 1` and `count: 1` on each of those three days
+- [ ] One word reviewed on three different days of the week gives `reviewed_this_week: 1` and `count: 1` on each of those three days
 - [ ] Both `again` and `remembered` events count
 - [ ] Two events with the same `reviewed_at` count as two (as `test_two_reviews_at_the_same_time_are_stored_as_two_reviews` stores them)
-- [ ] An entry that was reviewed and then lost its meaning through `PUT` (so it is now incomplete) still counts in `reviewed_this_week` and in `weekly_activity`, because its events are kept (#7). *(Recommended, owner to confirm, Q3)*
-- [ ] After deleting an entry with events in the window, its events no longer count in `reviewed_this_week` or `weekly_activity` (the database cascade removes them)
-- [ ] The sum of the seven counts equals the number of events in the window, and `reviewed_this_week` is 0 exactly when every count is 0
+- [ ] An entry that was reviewed and then lost its meaning through `PUT` (so it is now incomplete) still counts in `reviewed_this_week` and in `weekly_activity`, because its events are kept (#7), and it still counts in `total_entries`
+- [ ] After deleting an entry with events this week, its events no longer count in `reviewed_this_week` or `weekly_activity` (the database cascade removes them)
+- [ ] `reviewed_this_week` is never greater than `total_entries`. A test reviews several entries this week, including one that later became incomplete, deletes one of them, and checks `reviewed_this_week <= total_entries` before and after the delete
+- [ ] The sum of the seven counts equals the number of counted events, and `reviewed_this_week` is 0 exactly when every count is 0
 - [ ] Calling the endpoint twice without changes returns the same body, and calling it stores nothing (no table changes, no new rows)
 
-Window and day boundaries (no `timezone`, so UTC)
+Week boundaries (no `timezone`, so UTC)
 
-- [ ] `weekly_activity` dates are seven consecutive calendar dates, oldest first, the last being today's date
-- [ ] An event at `2026-01-04T00:00:00Z` (first moment of the oldest day) counts on `2026-01-04`; an event at `2026-01-03T23:59:59Z` is not counted anywhere
-- [ ] An event at `2026-01-03T13:00:00Z` (6 days and 23 hours before now, but on a date before the window) is not counted. This is the calendar-day rule, not a 168-hour rule. *(Q2)*
-- [ ] An event later on today's date than "now" (added through `db`, for example `2026-01-10T20:00:00Z`) counts on today; an event on tomorrow's date does not count
-- [ ] After `clock.advance(days=1)`, the window moves by one day: `2026-01-05` to `2026-01-11`, and events on `2026-01-04` drop out
+- [ ] `weekly_activity` dates are seven consecutive calendar dates, the first a Monday and the last a Sunday, and today's date is one of them
+- [ ] An event at `2026-01-05T00:00:00Z` (Monday, first moment of the week) counts on `2026-01-05`; an event at `2026-01-04T23:59:59Z` (Sunday of the previous week) is not counted anywhere
+- [ ] Events earlier in the week than six days ago are still counted if they are on or after Monday, and an event 1 day ago that falls on the previous Sunday is not: after advancing to Monday `2026-01-12T12:00:00Z`, an event at `2026-01-11T12:00:00Z` (24 hours before) does not count
+- [ ] An event later on today's date than "now" (added through `db`, for example `2026-01-10T20:00:00Z`) counts on today; an event on a later date of the week (`2026-01-11T09:00:00Z`) does not count, and `2026-01-11` stays at `count: 0`
+- [ ] Today is Sunday: with now `2026-01-11T12:00:00Z`, the dates are `2026-01-05` to `2026-01-11` and today is the last item
+- [ ] Today is Monday: with now `2026-01-12T12:00:00Z`, the dates are `2026-01-12` to `2026-01-18`, today is the first item, and the six later days have `count: 0`
+- [ ] The week rolls over on Monday: with events on several days of `2026-01-05` to `2026-01-11`, advancing the clock to `2026-01-12T00:00:00Z` gives `reviewed_this_week: 0` and every count 0 (both values reset), while `total_entries` is unchanged. At `2026-01-11T23:59:59Z` the previous week's values are still returned
 
 Time zones
 
 - [ ] An event at `2026-01-09T23:30:00Z` counts on `2026-01-10` with `?timezone=Europe/Berlin` (00:30 local) and on `2026-01-09` with no parameter and with `?timezone=UTC`
-- [ ] With `?timezone=Europe/Berlin`, an event at `2026-01-03T23:00:00Z` (00:00 on Jan 4 in Berlin) counts on `2026-01-04`, and one at `2026-01-03T22:59:59Z` is not counted
-- [ ] With `?timezone=America/New_York` and now `2026-01-10T12:00:00Z`, an event at `2026-01-10T03:00:00Z` counts on `2026-01-09` (22:00 local the evening before)
-- [ ] "Today" follows the zone: with now `2026-01-10T23:30:00Z`, `?timezone=Europe/Berlin` returns `2026-01-05` to `2026-01-11`, and no parameter returns `2026-01-04` to `2026-01-10`
-- [ ] Spring daylight-saving change: with now `2026-03-29T22:30:00Z` and `?timezone=Europe/Berlin`, the dates are exactly `2026-03-24` to `2026-03-30`, with `2026-03-29` present (subtracting 24-hour periods, as the mock does, skips it)
-- [ ] Autumn daylight-saving change: with now `2026-10-25T22:30:00Z` and `?timezone=Europe/Berlin`, the dates are exactly `2026-10-19` to `2026-10-25`, with no date repeated (24-hour subtraction repeats `2026-10-25`). Events at `2026-10-24T22:30:00Z` and `2026-10-25T22:30:00Z` (00:30 and 23:30 local on the 25-hour day) both count on `2026-10-25`
-- [ ] An unknown zone (`?timezone=Mars/Olympus`), a wrong-case name (`?timezone=europe/berlin`), a path-like value (`?timezone=../etc/passwd`), a fixed offset (`?timezone=+01:00`) and a blank value (`?timezone=` and `?timezone=%20`) each return 422 in FastAPI's validation error format (`HTTPValidationError` in `openapi.yaml`): `detail` is a list whose item has `loc` `["query", "timezone"]`. *(Blank and wrong-case as 422 are recommended, owner to confirm, Q4)*
+- [ ] With `?timezone=Europe/Berlin`, an event at `2026-01-04T23:00:00Z` (Monday 00:00 in Berlin) counts on `2026-01-05`, and one at `2026-01-04T22:59:59Z` (Sunday 23:59:59 in Berlin) is not counted
+- [ ] The time zone puts today in a different week: with now `2026-01-12T03:30:00Z` (Sunday 22:30 in New York, Monday 04:30 in Berlin), `?timezone=America/New_York` returns `2026-01-05` to `2026-01-11` and `?timezone=Europe/Berlin` returns `2026-01-12` to `2026-01-18`. An event at `2026-01-12T01:00:00Z` counts on `2026-01-11` for New York and on `2026-01-12` for Berlin, and `reviewed_this_week` includes it in both
+- [ ] Spring daylight-saving change in the week: with now `2026-03-29T21:30:00Z` (Sunday 23:30 CEST) and `?timezone=Europe/Berlin`, the dates are exactly `2026-03-23` to `2026-03-29`. An event at `2026-03-22T23:00:00Z` (Monday 00:00 CET) counts on `2026-03-23`, one at `2026-03-22T22:59:59Z` is not counted, and one at `2026-03-29T21:59:00Z` (23:59 CEST on the 23-hour day) counts on `2026-03-29`
+- [ ] Autumn daylight-saving change in the week: with now `2026-10-25T22:30:00Z` (Sunday 23:30 CET) and `?timezone=Europe/Berlin`, the dates are exactly `2026-10-19` to `2026-10-25`, with no date repeated. An event at `2026-10-18T22:00:00Z` (Monday 00:00 CEST) counts on `2026-10-19`, one at `2026-10-18T21:59:59Z` is not counted, and events at `2026-10-24T22:30:00Z` and `2026-10-25T22:30:00Z` (00:30 and 23:30 local on the 25-hour day) both count on `2026-10-25`
+- [ ] The Monday after a change: with now `2026-03-30T10:00:00Z` and `?timezone=Europe/Berlin`, the dates are exactly `2026-03-30` to `2026-04-05`
+- [ ] An unknown zone (`?timezone=Mars/Olympus`), a wrong-case name (`?timezone=europe/berlin`), a path-like value (`?timezone=../etc/passwd`), a fixed offset (`?timezone=+01:00`) and a blank value (`?timezone=` and `?timezone=%20`) each return 422 in FastAPI's validation error format (`HTTPValidationError` in `openapi.yaml`): `detail` is a list whose item has `loc` `["query", "timezone"]`
 - [ ] `UTC`, `Europe/Berlin` and `America/New_York` are accepted
 
 Docs
 
-- [ ] `_docs/testing-guidelines.md` §8.1 row "Dashboard stats are derived…" records the API coverage (test names in `test_dashboard.py`, #8), as #5 to #7 did for their rows, and §8.2 "Week boundaries" is reworded to the calendar-day rule if the owner confirms Q2
+- [ ] `openapi.yaml` describes the calendar week: the `getDashboardStats` description (now "the last seven calendar days in the given time zone, including today") says the ISO week, Monday to Sunday, in the given time zone, that contains today; `DashboardStats.reviewed_this_week` says distinct entries reviewed from Monday to today; `weekly_activity` says Monday first through Sunday, with days after today at 0; and the example's dates start on a Monday (for example `2026-11-02` to `2026-11-08`; today's `2026-11-01` is a Sunday)
+- [ ] `_docs/testing-guidelines.md` §8.1 row "Dashboard stats are derived…" is reworded to the calendar week and records the API coverage (test names in `test_dashboard.py`, #8), as #5 to #7 did for their rows
+- [ ] `_docs/testing-guidelines.md` §8.2 "Week boundaries" is reworded to the calendar-week rule (for example: a review at Monday 00:00 local counts, one at Sunday 23:59:59 local the day before doesn't; check across midnight in local time and on the Monday the week rolls over), replacing "a review 6 days and 23 hours ago counts"
+- [ ] `_docs/testing-guidelines.md` §5's backend layout shows the real flat `backend/tests/` (`conftest.py`, `test_app.py`, `test_entries.py`, `test_reviews.py`, `test_dashboard.py` and so on), without the `unit/`, `api/` and `contract/` subfolders that were never adopted
 
 ## Out of scope
 
 - Metrics the spec excludes (§6.7): study days, due today, accuracy, new words this week. Not a follow-up; the spec rules them out
-- Sending the browser's time zone and showing these values in the UI: #10 (T13, "`getDashboardStats` sends the browser's IANA time zone")
+- Frontend changes, in #10 (T13): sending the browser's time zone ("`getDashboardStats` sends the browser's IANA time zone"); showing days after today as empty or upcoming slots rather than "0"; changing the chart's aria-label from "Review activity over the last seven days" to "this week" (`frontend/src/routes/index.tsx`); and changing the mock's `getDashboardStats` (`frontend/src/services/mock.ts`), which still uses a rolling seven days
 - Checking `openapi.yaml` against the generated schema for every route: #12 (T11)
+- Adding the `tzdata` package: not needed for this project's targets (Linux Codespace and GitHub Ubuntu runners have system time zone data; Docker is excluded). Add `tzdata` if the backend must run on Windows or a slim container
 - Per-user statistics: there are no users in the MVP (spec §4)
-- Changing `DashboardStats`, `DailyActivity` or `openapi.yaml`. They already match these definitions; if implementation shows they need to change, stop and raise it in the issue
+- Changing the fields of `DashboardStats` or `DailyActivity`. Only descriptions change (see Docs)
 
 ## Constraints
 
-- Stay inside `backend/`, plus the `_docs/testing-guidelines.md` update above. No frontend or `openapi.yaml` changes
-- New router `backend/app/api/dashboard.py` (`router = APIRouter(tags=["Dashboard"])`, path `/dashboard`, `operation_id="getDashboardStats"`, `summary="Get dashboard statistics"`, `response_model=DashboardStats`, a `422` entry in `responses`), included in `backend/app/api/__init__.py`. Reuse `DbSession` and `Now` from `app/api/entries.py`, as `app/api/reviews.py` does. Return the existing `DashboardStats` and `DailyActivity` from `app/schemas/dashboard.py`; do not add schemas
+- Stay inside `backend/`, plus the `openapi.yaml` description and example changes and the `_docs/testing-guidelines.md` updates above. No frontend changes, and no other `openapi.yaml` changes (paths, parameters, fields, types)
+- New router `backend/app/api/dashboard.py` (`router = APIRouter(tags=["Dashboard"])`, path `/dashboard`, `operation_id="getDashboardStats"`, `summary="Get dashboard statistics"`, `response_model=DashboardStats`, a `422` entry in `responses`), included in `backend/app/api/__init__.py`. Reuse `DbSession` and `Now` from `app/api/entries.py`, as `app/api/reviews.py` does. Return the existing `DashboardStats` and `DailyActivity` from `app/schemas/dashboard.py`; do not add schemas. Its comment "Exactly seven days, oldest first" may be updated to "Monday to Sunday"
 - Put the date logic in a pure function in a new `backend/app/services/dashboard.py` (for example taking the events' `(vocabulary_entry_id, reviewed_at)` pairs, `now` and a `ZoneInfo`), unit-tested without a database, like `app/services/scheduling.py`. It raises `ValueError` for a `now` without timezone information, as the scheduling service does
 - Derive everything per request: `COUNT` over `vocabulary_entries`, and a query on `review_events`. Do not store counters or add columns or tables (spec §6.7, §8.3)
-- Assign events to days by converting each `reviewed_at` to the zone and taking its date. Build the seven dates with date arithmetic on today's date (`today - timedelta(days=n)`), never by subtracting 24-hour periods from now. The SQL may narrow events with a generous lower bound, for example `reviewed_at >= now - 8 days`, and Python decides exactly, as `get_review_queue` does with `is_due`
-- Validate `timezone` as a query parameter with a Pydantic validator (for example `Annotated[str, Query(), AfterValidator(...)]`, default `"UTC"`), so FastAPI produces the standard 422 body. Do not raise `HTTPException(422, detail="...")`, whose string `detail` does not match `HTTPValidationError`. A name is valid if it is in `zoneinfo.available_timezones()` (compute once and cache), so wrong case is rejected on every platform, including case-insensitive file systems
-- Add `tzdata` with `uv add tzdata`, so time zones work the same on machines without a system time zone database (Windows, slim containers, CI). *(Recommended, owner to confirm, Q5)*
+- Assign events to days by converting each `reviewed_at` to the zone and taking its date. Compute Monday with date arithmetic on today's date (`today - timedelta(days=today.weekday())`) and the seven dates as Monday plus 0 to 6 days, never by subtracting 24-hour periods from now. Count only events whose local date is from Monday to today. The SQL may narrow events with a generous lower bound, for example `reviewed_at >= now - 8 days`, and Python decides exactly, as `get_review_queue` does with `is_due`
+- Validate `timezone` as a query parameter with a Pydantic validator (for example `Annotated[str, Query(), AfterValidator(...)]`, default `"UTC"`), so FastAPI produces the standard 422 body. Do not raise `HTTPException(422, detail="...")`, whose string `detail` does not match `HTTPValidationError`. A name is valid only if it is in `zoneinfo.available_timezones()` (exact match; compute once and cache), so wrong case is rejected on every platform, including case-insensitive file systems
+- Do not add `tzdata` or any other dependency
 - Read "now" only through `get_now`; tests use the `clock` fixture and `clock.advance(...)`, never the real clock or a time-freezing library
-- Tests in `backend/tests/test_dashboard.py` (flat, next to the existing files; the `api/` subfolder in testing-guidelines §5 was never adopted). Reuse fixtures from `tests/conftest.py` (`client`, `clock`, `db`, `session_factory`, `make_entry`, `CLOCK_START`) and helpers from `tests/test_reviews.py` (`reviewed`, `put`, `strasse`, `incomplete`) and `tests/test_entries.py`, importing them as `test_reviews.py` does. To place an event at an exact time, add a `ReviewEvent` through `db` (like `add_review_events` in `test_entries.py`) or advance the clock and submit a review
+- Tests in `backend/tests/test_dashboard.py` (flat, next to the existing files). Reuse fixtures from `tests/conftest.py` (`client`, `clock`, `db`, `session_factory`, `make_entry`, `CLOCK_START`) and helpers from `tests/test_reviews.py` (`reviewed`, `put`, `strasse`, `incomplete`) and `tests/test_entries.py`, importing them as `test_reviews.py` does. To place an event at an exact time, add a `ReviewEvent` through `db` (like `add_review_events` in `test_entries.py`) or advance the clock and submit a review
 - Use real German data in tests (`die Straße`, `Äpfel`, `Feierabend machen`)
 - Follow `_docs/testing-guidelines.md` (§5 naming, §8). `uv run pytest` passes with no skipped tests
 
