@@ -1093,11 +1093,17 @@ Time zones
 - [ ] An unknown zone (`?timezone=Mars/Olympus`), a wrong-case name (`?timezone=europe/berlin`), a path-like value (`?timezone=../etc/passwd`), a fixed offset (`?timezone=+01:00`) and a blank value (`?timezone=` and `?timezone=%20`) each return 422 in FastAPI's validation error format (`HTTPValidationError` in `openapi.yaml`): `detail` is a list whose item has `loc` `["query", "timezone"]`
 - [ ] `UTC`, `Europe/Berlin` and `America/New_York` are accepted
 
+Time zone data (`tzdata`)
+
+- [ ] `tzdata` is a runtime dependency: it is listed in `[project] dependencies` in `backend/pyproject.toml` (not in the `dev` group) and locked in `backend/uv.lock`
+- [ ] Time zones work without system time zone data: a test runs `sys.executable` in a subprocess with `PYTHONTZPATH` set to an empty temporary directory and checks that `ZoneInfo("Europe/Berlin")` loads, that `2026-01-09T23:30:00Z` converts to `2026-01-10` in it, and that `"Europe/Berlin"` is in `zoneinfo.available_timezones()`, so both the conversion and the 422 validation work from the `tzdata` package alone. The subprocess also checks that `zoneinfo.TZPATH` is empty, so the test cannot pass by reading the system data
+
 Docs
 
 - [ ] `openapi.yaml` describes the calendar week: the `getDashboardStats` description (now "the last seven calendar days in the given time zone, including today") says the ISO week, Monday to Sunday, in the given time zone, that contains today; `DashboardStats.reviewed_this_week` says distinct entries reviewed from Monday to today; `weekly_activity` says Monday first through Sunday, with days after today at 0; and the example's dates start on a Monday (for example `2026-11-02` to `2026-11-08`; today's `2026-11-01` is a Sunday)
 - [ ] `_docs/testing-guidelines.md` §8.1 row "Dashboard stats are derived…" is reworded to the calendar week and records the API coverage (test names in `test_dashboard.py`, #8), as #5 to #7 did for their rows
 - [ ] `_docs/testing-guidelines.md` §8.2 "Week boundaries" is reworded to the calendar-week rule (for example: a review at Monday 00:00 local counts, one at Sunday 23:59:59 local the day before doesn't; check across midnight in local time and on the Monday the week rolls over), replacing "a review 6 days and 23 hours ago counts"
+- [ ] `backend/README.md` lists `api/dashboard.py` and `services/dashboard.py` in its layout and notes that time zones come from the `tzdata` package, so the backend does not depend on the system's time zone data (for example in a slim Docker image)
 - [ ] `_docs/testing-guidelines.md` §5's backend layout shows the real flat `backend/tests/` (`conftest.py`, `test_app.py`, `test_entries.py`, `test_reviews.py`, `test_dashboard.py` and so on), without the `unit/`, `api/` and `contract/` subfolders that were never adopted
 
 ## Out of scope
@@ -1105,19 +1111,18 @@ Docs
 - Metrics the spec excludes (§6.7): study days, due today, accuracy, new words this week. Not a follow-up; the spec rules them out
 - Frontend changes, in #10 (T13): sending the browser's time zone ("`getDashboardStats` sends the browser's IANA time zone"); showing days after today as empty or upcoming slots rather than "0"; changing the chart's aria-label from "Review activity over the last seven days" to "this week" (`frontend/src/routes/index.tsx`); and changing the mock's `getDashboardStats` (`frontend/src/services/mock.ts`), which still uses a rolling seven days
 - Checking `openapi.yaml` against the generated schema for every route: #12 (T11)
-- Adding the `tzdata` package: not needed for this project's targets (Linux Codespace and GitHub Ubuntu runners have system time zone data; Docker is excluded). Add `tzdata` if the backend must run on Windows or a slim container
 - Per-user statistics: there are no users in the MVP (spec §4)
 - Changing the fields of `DashboardStats` or `DailyActivity`. Only descriptions change (see Docs)
 
 ## Constraints
 
-- Stay inside `backend/`, plus the `openapi.yaml` description and example changes and the `_docs/testing-guidelines.md` updates above. No frontend changes, and no other `openapi.yaml` changes (paths, parameters, fields, types)
+- Stay inside `backend/` (including `pyproject.toml`, `uv.lock` and `README.md`), plus the `openapi.yaml` description and example changes and the `_docs/testing-guidelines.md` updates above. No frontend changes, and no other `openapi.yaml` changes (paths, parameters, fields, types)
 - New router `backend/app/api/dashboard.py` (`router = APIRouter(tags=["Dashboard"])`, path `/dashboard`, `operation_id="getDashboardStats"`, `summary="Get dashboard statistics"`, `response_model=DashboardStats`, a `422` entry in `responses`), included in `backend/app/api/__init__.py`. Reuse `DbSession` and `Now` from `app/api/entries.py`, as `app/api/reviews.py` does. Return the existing `DashboardStats` and `DailyActivity` from `app/schemas/dashboard.py`; do not add schemas. Its comment "Exactly seven days, oldest first" may be updated to "Monday to Sunday"
 - Put the date logic in a pure function in a new `backend/app/services/dashboard.py` (for example taking the events' `(vocabulary_entry_id, reviewed_at)` pairs, `now` and a `ZoneInfo`), unit-tested without a database, like `app/services/scheduling.py`. It raises `ValueError` for a `now` without timezone information, as the scheduling service does
 - Derive everything per request: `COUNT` over `vocabulary_entries`, and a query on `review_events`. Do not store counters or add columns or tables (spec §6.7, §8.3)
 - Assign events to days by converting each `reviewed_at` to the zone and taking its date. Compute Monday with date arithmetic on today's date (`today - timedelta(days=today.weekday())`) and the seven dates as Monday plus 0 to 6 days, never by subtracting 24-hour periods from now. Count only events whose local date is from Monday to today. The SQL may narrow events with a generous lower bound, for example `reviewed_at >= now - 8 days`, and Python decides exactly, as `get_review_queue` does with `is_due`
 - Validate `timezone` as a query parameter with a Pydantic validator (for example `Annotated[str, Query(), AfterValidator(...)]`, default `"UTC"`), so FastAPI produces the standard 422 body. Do not raise `HTTPException(422, detail="...")`, whose string `detail` does not match `HTTPValidationError`. A name is valid only if it is in `zoneinfo.available_timezones()` (exact match; compute once and cache), so wrong case is rejected on every platform, including case-insensitive file systems
-- Do not add `tzdata` or any other dependency
+- Add `tzdata` with `uv add tzdata` (owner decision, 2026-11-09: the backend will likely run in Docker later, where slim or Alpine images may lack system time zone data). This changes `backend/pyproject.toml` and `backend/uv.lock`. Add no other dependency
 - Read "now" only through `get_now`; tests use the `clock` fixture and `clock.advance(...)`, never the real clock or a time-freezing library
 - Tests in `backend/tests/test_dashboard.py` (flat, next to the existing files). Reuse fixtures from `tests/conftest.py` (`client`, `clock`, `db`, `session_factory`, `make_entry`, `CLOCK_START`) and helpers from `tests/test_reviews.py` (`reviewed`, `put`, `strasse`, `incomplete`) and `tests/test_entries.py`, importing them as `test_reviews.py` does. To place an event at an exact time, add a `ReviewEvent` through `db` (like `add_review_events` in `test_entries.py`) or advance the clock and submit a review
 - Use real German data in tests (`die Straße`, `Äpfel`, `Feierabend machen`)
