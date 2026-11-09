@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Integer, Text
+from sqlalchemy import CheckConstraint, Integer, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -17,8 +17,20 @@ if TYPE_CHECKING:
 
 class VocabularyEntry(Base):
     __tablename__ = "vocabulary_entries"
-    # AUTOINCREMENT, so the ID of a deleted entry is never handed out again.
-    __table_args__ = {"sqlite_autoincrement": True}
+    __table_args__ = (
+        # The database itself rejects impossible schedules, also for raw SQL (#21). Which
+        # intervals are allowed (1, 3, 7, 14, 30) is a scheduling rule, kept in app/services.
+        CheckConstraint(
+            "interval_days IS NULL OR interval_days >= 1",
+            name="ck_vocabulary_entries_interval_days_positive",
+        ),
+        CheckConstraint(
+            "consecutive_remembered >= 0",
+            name="ck_vocabulary_entries_consecutive_remembered_non_negative",
+        ),
+        # AUTOINCREMENT, so the ID of a deleted entry is never handed out again.
+        {"sqlite_autoincrement": True},
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     # Length limits are enforced once, in app/schemas (EntryInput); the columns stay plain Text.

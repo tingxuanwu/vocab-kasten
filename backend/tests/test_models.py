@@ -3,6 +3,7 @@
 import sqlite3
 import subprocess
 import sys
+import warnings
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
@@ -379,3 +380,194 @@ def test_saving_a_timestamp_without_timezone_raises(db):
 
     with pytest.raises(StatementError, match="no timezone"):
         db.commit()
+
+
+# Interval and count checks (issue #21). Raw SQL bypasses SQLAlchemy and Pydantic, so these
+# prove the database itself rejects the values.
+
+CHECK_NAMES = {
+    "vocabulary_entries": {
+        "ck_vocabulary_entries_interval_days_positive",
+        "ck_vocabulary_entries_consecutive_remembered_non_negative",
+    },
+    "review_events": {
+        "ck_review_events_previous_interval_days_positive",
+        "ck_review_events_next_interval_days_positive",
+    },
+}
+
+
+def table_sql(database_path) -> dict[str, str]:
+    with sqlite3.connect(database_path) as conn:
+        rows = conn.execute(
+            "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name != 'sqlite_sequence'"
+        ).fetchall()
+    return dict(rows)
+
+
+def insert_entry_sql(db, interval_days=None, consecutive_remembered=0):
+    db.execute(
+        text(
+            "INSERT INTO vocabulary_entries (term, created_at, updated_at, interval_days, consecutive_remembered) "
+            "VALUES ('Äpfel', '2026-11-01 09:30:00', '2026-11-01 09:30:00', :interval, :count)"
+        ),
+        {"interval": interval_days, "count": consecutive_remembered},
+    )
+
+
+def insert_event_sql(db, entry_id, previous_interval_days=1, next_interval_days=3):
+    db.execute(
+        text(
+            "INSERT INTO review_events "
+            "(vocabulary_entry_id, reviewed_at, result, previous_interval_days, next_interval_days) "
+            "VALUES (:entry_id, '2026-11-01 09:30:00', 'remembered', :previous, :next)"
+        ),
+        {"entry_id": entry_id, "previous": previous_interval_days, "next": next_interval_days},
+    )
+
+
+def entry_count(db) -> int:
+    return db.scalar(select(func.count()).select_from(VocabularyEntry))
+
+
+def test_each_check_constraint_is_in_the_table_sql_on_a_new_database(settings, database_path):
+    with TestClient(create_app(settings)):
+        pass
+
+    sql = table_sql(database_path)
+
+    for table, names in CHECK_NAMES.items():
+        for name in names:
+            assert f"CONSTRAINT {name} CHECK" in sql[table]
+    assert "CONSTRAINT review_result CHECK" in sql["review_events"]
+    assert "next_interval_days INTEGER NOT NULL" in sql["review_events"]
+
+
+@pytest.mark.parametrize(
+    "column, value",
+    [("interval_days", 0), ("interval_days", -1), ("consecutive_remembered", -1)],
+)
+def test_zero_or_negative_entry_schedule_is_rejected_by_the_database(db, column, value):
+    with pytest.raises(IntegrityError, match="CHECK constraint failed"):
+        insert_entry_sql(db, **{column: value})
+    db.rollback()
+
+    assert entry_count(db) == 0
+
+
+@pytest.mark.parametrize("value", [0, -1])
+@pytest.mark.parametrize("column", ["previous_interval_days", "next_interval_days"])
+def test_zero_or_negative_review_interval_is_rejected_by_the_database(db, column, value):
+    entry = make_entry(db)
+
+    with pytest.raises(IntegrityError, match="CHECK constraint failed"):
+        insert_event_sql(db, entry.id, **{column: value})
+    db.rollback()
+
+    assert event_count(db) == 0
+
+
+def test_raw_update_to_a_zero_interval_is_rejected_and_the_value_is_kept(db, session_factory):
+    entry = make_entry(db, meaning="apples", interval_days=7)
+
+    with pytest.raises(IntegrityError, match="CHECK constraint failed"):
+        db.execute(text("UPDATE vocabulary_entries SET interval_days = 0 WHERE id = :id"), {"id": entry.id})
+    db.rollback()
+
+    with session_factory() as fresh:
+        assert fresh.get(VocabularyEntry, entry.id).interval_days == 7
+
+
+def test_zero_interval_saved_through_the_orm_is_rejected_and_not_stored(db):
+    db.add(VocabularyEntry(term="Äpfel", created_at=T0, updated_at=T0, interval_days=0))
+
+    with pytest.raises(IntegrityError, match="CHECK constraint failed"):
+        db.commit()
+    db.rollback()
+
+    assert entry_count(db) == 0
+
+
+def test_the_smallest_allowed_values_are_stored_and_read_back(db, session_factory):
+    entry = make_entry(db, meaning="apples", interval_days=1, consecutive_remembered=0)
+    event = make_event(db, entry, previous_interval_days=1, next_interval_days=1)
+
+    with session_factory() as fresh:
+        stored_entry = fresh.get(VocabularyEntry, entry.id)
+        stored_event = fresh.get(ReviewEvent, event.id)
+
+    assert (stored_entry.interval_days, stored_entry.consecutive_remembered) == (1, 0)
+    assert (stored_event.previous_interval_days, stored_event.next_interval_days) == (1, 1)
+
+
+def test_raw_insert_without_consecutive_remembered_gets_zero_and_passes_its_check(db):
+    db.execute(
+        text(
+            "INSERT INTO vocabulary_entries (term, created_at, updated_at) "
+            "VALUES ('Äpfel', '2026-11-01 09:30:00', '2026-11-01 09:30:00')"
+        )
+    )
+    db.commit()
+
+    assert db.scalar(select(VocabularyEntry.consecutive_remembered)) == 0
+
+
+# The tables exactly as `create_all` made them before issue #21, without the interval checks.
+OLD_TABLES_SQL = [
+    "CREATE TABLE vocabulary_entries (\n"
+    "\tid INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, \n"
+    "\tterm TEXT NOT NULL, \n"
+    "\tmeaning TEXT, \n"
+    "\texplanation TEXT, \n"
+    "\texample_sentence TEXT, \n"
+    "\texample_translation TEXT, \n"
+    "\tcreated_at DATETIME NOT NULL, \n"
+    "\tupdated_at DATETIME NOT NULL, \n"
+    "\tnext_review_at DATETIME, \n"
+    "\tinterval_days INTEGER, \n"
+    "\tconsecutive_remembered INTEGER DEFAULT '0' NOT NULL\n"
+    ")",
+    "CREATE TABLE review_events (\n"
+    "\tid INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, \n"
+    "\tvocabulary_entry_id INTEGER NOT NULL, \n"
+    "\treviewed_at DATETIME NOT NULL, \n"
+    "\tresult VARCHAR(10) NOT NULL, \n"
+    "\tprevious_interval_days INTEGER, \n"
+    "\tnext_interval_days INTEGER NOT NULL, \n"
+    "\tFOREIGN KEY(vocabulary_entry_id) REFERENCES vocabulary_entries (id) ON DELETE CASCADE, \n"
+    "\tCONSTRAINT review_result CHECK (result IN ('again', 'remembered'))\n"
+    ")",
+    "CREATE INDEX ix_review_events_vocabulary_entry_id ON review_events (vocabulary_entry_id)",
+]
+
+
+def test_a_database_file_with_the_old_tables_starts_and_is_left_unchanged(tmp_path):
+    database_path = tmp_path / "before-21.db"
+    with sqlite3.connect(database_path) as conn:
+        for statement in OLD_TABLES_SQL:
+            conn.execute(statement)
+        conn.execute(
+            "INSERT INTO vocabulary_entries "
+            "(term, meaning, created_at, updated_at, next_review_at, interval_days, consecutive_remembered) "
+            "VALUES ('gemütlich', 'cosy', '2026-11-01 09:30:00.000000', '2026-11-01 09:30:00.000000', "
+            "'2026-11-02 09:30:00.000000', 1, 0)"
+        )
+    conn.close()
+    before = table_sql(database_path)
+
+    # Any warning during startup fails the test; create_all must skip the existing tables quietly.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with TestClient(create_app(Settings(database_url=sqlite_url(database_path)))) as client:
+            with client.app.state.session_factory() as session:
+                stored = session.scalars(select(VocabularyEntry)).one()
+
+    assert table_sql(database_path) == before
+    assert "ck_" not in "".join(before.values())
+    assert (stored.term, stored.meaning, stored.interval_days, stored.consecutive_remembered) == (
+        "gemütlich",
+        "cosy",
+        1,
+        0,
+    )
+    assert stored.next_review_at == T0 + timedelta(days=1)
