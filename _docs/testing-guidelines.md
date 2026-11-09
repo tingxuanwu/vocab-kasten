@@ -108,7 +108,7 @@ The project has three kinds of integration test. The table shows what each one p
 | --- | --- | --- | --- |
 | **Service tests** | Business rules across a whole operation: create, update, review, delete, search, dashboard | `src/services/services.test.ts` against `createMockService` | [Exists] |
 | **Component and route tests** | A route renders the right state and calls the service correctly: loading, empty, error, navigation, query caching | `src/test/*.test.tsx` | [Exists] |
-| **API tests** | HTTP endpoints, validation, status codes, persistence and cascade deletes against a real SQLite database | `backend/tests/api/` | [Planned] T03 to T10 |
+| **API tests** | HTTP endpoints, validation, status codes, persistence and cascade deletes against a real SQLite database | `backend/tests/test_entries.py`, `test_reviews.py`, `test_dashboard.py` | [Exists] (#5 to #8) |
 | **Contract test** | `openapi.yaml` and FastAPI's generated schema agree | `backend/tests/contract/` | [Planned] T11 (#12) |
 
 ### Service tests [Exists]
@@ -150,7 +150,7 @@ def client(tmp_path):
 ```
 
 ```python
-# backend/tests/api/test_entries_delete.py  (illustrative)
+# backend/tests/test_entries.py  (illustrative)
 def test_deleting_an_entry_also_deletes_its_review_events(client, make_entry, clock):
     entry = make_entry(term="Haus", meaning="house")
     clock.advance(days=1)
@@ -373,7 +373,7 @@ The MVP is a single-user app with no auth or secrets, so the risks are mostly in
 | Install `uv` (Codespace) | See `backend/README.md` Setup |
 | Install dependencies | `uv sync` |
 | Run all tests | `uv run pytest` |
-| One file or test | `uv run pytest tests/api/test_entries.py -k cascade` |
+| One file or test | `uv run pytest tests/test_entries.py -k review_events` |
 | Stop at first failure, verbose | `uv run pytest -x -vv` |
 
 ### End-to-end [Planned] (after T14)
