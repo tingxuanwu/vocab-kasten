@@ -258,7 +258,7 @@ The folder is flat: one file per module or resource. Unit tests for a pure servi
 | Clock | Inject it: `createMockService({ now })` on the frontend, the `clock` fixture overriding the app's clock dependency on the backend. Use `vi.useFakeTimers()` only for timer-driven UI behaviour, and restore the real timers afterwards | [Exists] |
 | Scheduler and domain rules | **Never mock.** They're the product | Rule |
 | Database (backend) | **Never mock.** Use a real temporary SQLite database. The cascade delete and foreign-key behaviour only exist in the database | Rule |
-| HTTP client (frontend, after T12) | Test the HTTP client against recorded request and response shapes from `openapi.yaml`, using `vi.spyOn(globalThis, "fetch")`. Don't add MSW unless several test files end up needing realistic network behaviour | [Proposed] |
+| HTTP client (frontend) | `src/services/http.test.ts` (#9) tests `createHttpService` with `vi.spyOn(globalThis, "fetch")` returning `Response` objects whose bodies are shaped like `openapi.yaml` (its `VocabularyEntry`, `ReviewEvent` and `DashboardStats` examples). No real backend and no MSW. Don't add MSW unless several test files end up needing realistic network behaviour | [Exists] |
 
 Always restore mocks: `afterEach(() => { cleanup(); vi.restoreAllMocks(); })`. Every existing test file does this.
 
