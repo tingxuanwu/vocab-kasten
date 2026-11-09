@@ -2,7 +2,8 @@
 
 from fastapi import APIRouter
 
-from app.api import entries
+from app.api import entries, reviews
 
 api_router = APIRouter()
 api_router.include_router(entries.router)
+api_router.include_router(reviews.router)

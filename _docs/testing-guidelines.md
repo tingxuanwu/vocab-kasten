@@ -263,12 +263,12 @@ Every rule below needs at least one test at the layer shown. This list replaces 
 | Rule (spec) | Layer | Current coverage |
 | --- | --- | --- |
 | A blank or whitespace-only term is rejected (§6.1) | Service/API, UI | Service ✓, but asserts only `toThrow()` (see 8.3). API ✓ for create and update, asserting the 422 `loc` (`test_entries.py`, #5, #6) |
-| An entry without a meaning is incomplete and not in review (§6.1, §8.3) | Service/API, E2E | Service ✓. API ✓ that it is unscheduled (null `next_review_at`, #5, #6). The queue endpoint check is pending #7 |
+| An entry without a meaning is incomplete and not in review (§6.1, §8.3) | Service/API, E2E | Service ✓. API ✓ that it is unscheduled (null `next_review_at`, #5, #6). API ✓ that it is not in the review queue and can't be reviewed (409), including a whitespace-only stored meaning and a meaning cleared with `PUT` (`test_queue_holds_exactly_the_due_complete_entries`, `test_entry_whose_meaning_is_cleared_leaves_the_queue`, `test_incomplete_entry_cannot_be_reviewed`, `test_whitespace_only_stored_meaning_cannot_be_reviewed` in `test_reviews.py`, #7) |
 | The first meaning sets a 1-day interval, due one day later (§6.1) | Unit, Service/API | Service ✓. Unit ✓ (`test_scheduling.py`, #4). API ✓ on create and on update (#5, #6) |
 | Clearing the meaning clears the schedule. Re-adding it restarts at 1 day (§6.2) | Service/API | Service ✓. API ✓ (`test_entries.py`, #6) |
 | Editing optional fields keeps the schedule (§6.2) | Service/API | Service ✓. API ✓ (`test_entries.py`, #6) |
 | Intervals are 3/7/14/30/30. Again resets (§6.6) | Unit | Unit ✓ (frontend, and backend `test_scheduling.py`, #4) |
-| Each review is stored with its previous and next interval (§6.6, §8.2) | Service/API | Service ✓ |
+| Each review is stored with its previous and next interval (§6.6, §8.2) | Service/API | Service ✓. API ✓ (`test_each_review_stores_one_event_with_the_previous_and_next_interval`, `test_event_previous_interval_is_the_stored_interval_before_the_review`, `test_entry_stored_without_a_schedule_can_be_reviewed_and_records_a_null_previous_interval`, `test_two_reviews_at_the_same_time_are_stored_as_two_reviews` in `test_reviews.py`, #7) |
 | Delete cascades to review events (§6.3, §8.2) | API (real DB), E2E | API ✓ on a real SQLite database (`test_deleting_an_entry_deletes_its_review_events`, #6). Model-level cascade in `test_models.py` (#3). E2E pending T14 |
 | Search is case-insensitive over term and meaning, including incomplete entries and German characters (§6.4, `openapi.yaml`) | Service/API | Service ✓. API ✓, including `ÄPFEL` finding `Äpfel` (`test_search_ignores_case_for_umlauts`, #5) |
 | Revealing the answer isn't a review. Only an outcome counts (§6.5) | Component | ✓ (`review-queue.test.tsx`) |

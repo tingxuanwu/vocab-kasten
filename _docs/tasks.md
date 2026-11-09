@@ -122,7 +122,8 @@ Tasks are listed in implementation order. Issues were filed by priority, P0 firs
 | F4 | Remind, without blocking, when a captured word is already in the collection | Owner request, 2026-11-08. Spec §6.1 lets the learner decide what one entry is, so duplicates stay allowed. Frontend only, using the existing search; after #10, optionally #23 for umlaut spellings. Also to decide: whether the reminder covers editing a term so it matches another entry, not only capture (raised in #6, where `PUT` allows it) |
 | F5 | Show review progress when returning to Review, for example "2 reviewed today, 1 to go" | Answers are saved one by one, but the counter restarts at "Card 1 of" the remaining total, which reads as a restart. After #10; today's count can come from review events (#7) |
 | F6 | Resume a "Review again" practice round after leaving Review | Practice rounds are a page-only snapshot and start over from card 1. Not required by the spec. After #10 |
-| F7 | Close two database-check test gaps from #21's QA: a raw SQL `UPDATE` to a bad value for `consecutive_remembered`, `previous_interval_days` and `next_interval_days` (only `interval_days` is tested), and saving a `ReviewEvent` with an interval below 1 through the ORM (only the entry case is tested) | Test-only. The checks work (QA checked both by hand, 2026-11-09); nothing catches a regression. Natural fit alongside #7, which first saves review events through the API |
+| F7 | Close two database-check test gaps from #21's QA: a raw SQL `UPDATE` to a bad value for `consecutive_remembered`, `previous_interval_days` and `next_interval_days` (only `interval_days` is tested), and saving a `ReviewEvent` with an interval below 1 through the ORM (only the entry case is tested) | Test-only. The checks work (QA checked both by hand, 2026-11-09); nothing catches a regression. **Moved into #7 (T09)** on 2026-11-09, as its "Database checks" criteria |
+| F8 | Limit a review session to about 20 cards, then end it with an encouraging card such as "You just reviewed 20 words! Way to go!" and two choices: start another session if due words remain, or stop | Owner request, 2026-11-09. Today a session is the whole due queue (`routes/review.tsx`), so a large batch of new words makes one very long session. The queue order (most overdue first, #7) decides which 20 come first. To decide when grooming: the exact size and whether it is a setting; whether a 20-card session takes the first 20 from `GET /api/review-queue` in the frontend or the backend gets a `limit` parameter; how "Again" cards count; and how the end card relates to the existing "Nice work!" screen and "Review again" practice round (F6). Optionally later: a cap on new cards per day. Changes spec §5.4 and §6.5, so the spec is updated in the same task. After #10 |
 
 Spec §4 lists the features excluded from the MVP, such as AI features and accounts. They are not repeated here.
 
@@ -913,36 +914,117 @@ Tests and docs
 
 ### T09: Review queue, submission, and events ([#7](https://github.com/tingxuanwu/vocab-kasten/issues/7))
 
-**Priority:** P0. **Depends on:** T07.
+**Priority:** P0. **Depends on:** T07 (merged). Re-groomed 2026-11-09 against the code after #5, #6 and #21 were merged. Includes follow-up F7.
 
 ## Goal
 
-`GET /review-queue`, `POST /entries/{id}/reviews`, and `GET /review-events` behave as `openapi.yaml` specifies.
+`POST /api/entries/{id}/reviews`, `GET /api/review-queue` and `GET /api/review-events` behave as `openapi.yaml` specifies, in a new `app/api/reviews.py`. A submission reschedules the entry only through `schedule_after_review` from #4 and stores one review event in the same commit. The queue holds exactly the entries the service's `is_due` accepts, most overdue first (spec §5.4, §6.5, §6.6, §8.2, §8.3).
 
 ## Acceptance criteria
 
-- [ ] The queue contains only complete entries that are due, most overdue first
-- [ ] Incomplete and not-yet-due entries are excluded
-- [ ] A submission returns 200 with the updated entry and records one review event
-- [ ] A not-yet-due complete entry can still be reviewed, because "Review again" relies on it
-- [ ] An incomplete entry returns 409 and records nothing
-- [ ] An invalid or missing `result` returns 422 and records nothing
-- [ ] An unknown ID returns 404
-- [ ] The event stores the previous and next intervals
-- [ ] The first review of a new entry records a previous interval of 1
-- [ ] If recording the event fails, the entry's schedule is unchanged
-- [ ] `GET /review-events` returns events oldest first, and `?entry_id=` filters them
-- [ ] An unknown `entry_id` returns an empty list
+Submit a review (`POST /api/entries/{id}/reviews`, body `ReviewInput`)
+
+- [ ] A complete entry created at the clock fixture's start (`2026-01-10T12:00:00Z`) and reviewed one day later with `{"result": "remembered"}` returns 200 with all 11 `VocabularyEntry` fields: `interval_days` 3, `consecutive_remembered` 1, `next_review_at` exactly the review time plus 3 days (`2026-01-14T12:00:00Z`). The response is the entry, not the event
+- [ ] `{"result": "again"}` on an entry with `interval_days` 14 and `consecutive_remembered` 3 (set through `db`) returns `interval_days` 1, `consecutive_remembered` 0 and `next_review_at` = review time + 24 hours
+- [ ] The sequence from a new entry, all `remembered`, gives intervals 3, 7, 14, 30, 30 and counts 1 to 5. Then `again` gives 1 and 0, and the next `remembered` gives 3 and 1 again
+- [ ] The schedule comes from `schedule_after_review(meaning, current, result, now)` in `app/services/scheduling.py`, called with the stored meaning, the stored schedule as a `Schedule`, the submitted result and the clock's `now`. The endpoint doesn't compute intervals, counts or dates itself. "Now" is read once per request, so `next_review_at` and the event's `reviewed_at` come from the same instant
+- [ ] A review changes only `interval_days`, `consecutive_remembered` and `next_review_at`. `term`, `meaning`, the details, `created_at` **and `updated_at`** are unchanged, because `updated_at` records the learner's last edit (the frontend mock doesn't change it on review either). A test pins this
+- [ ] The response body equals a following `GET /api/entries/{id}`
+- [ ] Each successful submission stores exactly one review event, read back through a new session from `session_factory`: `vocabulary_entry_id` the entry, `reviewed_at` the clock's time, `result` as submitted, `previous_interval_days` the stored `interval_days` before the review and `next_interval_days` the new `interval_days`
+- [ ] The first review of a new complete entry records `previous_interval_days` 1 (its starting interval)
+- [ ] A complete entry stored through `db` with no schedule (`interval_days` null, `next_review_at` null, count 0, as data from before the scheduling rules would be) can be reviewed: 200, `remembered` gives interval 3, and the event's `previous_interval_days` is null. This is the only way the API produces a null previous interval, and a test pins it
+- [ ] Not-yet-due entries are accepted, because "Review again" relies on it (`openapi.yaml`): an entry created now (due tomorrow) and reviewed immediately returns 200 and is rescheduled as usual
+- [ ] Repeated submissions on the same day are separate reviews. Submitting `remembered` twice at the same clock time returns 3 then 7, stores two events with `previous_interval_days` 1 then 3, and both have the same `reviewed_at`. The backend doesn't deduplicate (see Out of scope)
+- [ ] Reviews of one entry change no other entry and add no events to other entries
+
+Submit a review: errors (each also checks that nothing changed)
+
+- [ ] An incomplete entry (created without a meaning) returns 409 with exactly `{"detail": "Incomplete entries cannot be reviewed"}` for both results. The 409 comes from catching `IncompleteEntryError` from the service, not from a separate completeness check in the endpoint
+- [ ] An entry whose meaning was cleared with `PUT` after two reviews returns 409, and still has its two earlier events
+- [ ] A complete entry stored through `db` with a whitespace-only meaning (`"   "`, which the API itself would store as null) returns 409
+- [ ] A missing `result`, `null`, `"maybe"`, `""`, `"Remembered"`, `"AGAIN"`, `" again"`, `1` and `true` each return 422 with a `detail` item whose `loc` is `["body", "result"]`
+- [ ] A missing body, a body that isn't valid JSON and a JSON array each return 422, not 500
+- [ ] An unknown ID such as `999` returns 404 with `{"detail": "Entry not found"}`. So do the non-canonical IDs from #5's `NON_CANONICAL_IDS` in `tests/test_entries.py` (`abc`, `0`, `-1`, `01`, `99999999999999999999` and the rest), never 422 or 500. Reuse that list, don't copy it
+- [ ] Reviewing an entry that was deleted returns 404
+- [ ] An invalid body sent to an unknown ID, or to an incomplete entry, returns 422, because FastAPI validates the body first. A test pins this order
+- [ ] After every 404, 409 and 422 above, no review event exists for that entry (or at all, for unknown IDs), and `GET /api/entries/{id}` (where it exists) returns the entry exactly as before, `updated_at` and schedule included
+
+Submit a review: one transaction
+
+- [ ] The new schedule and the event are saved in one commit. The endpoint calls `schedule_after_review` before it changes the stored entry, so a `ValueError` from the service saves nothing (checked by reading the code)
+- [ ] If storing the event fails, the entry's schedule is unchanged. Tested on the real database, without mocking: the test adds a SQLite trigger to the temporary database through `db` (`CREATE TRIGGER … BEFORE INSERT ON review_events BEGIN SELECT RAISE(ABORT, 'test'); END`), submits a review, and checks that the request fails (the default `TestClient` re-raises the database error; `raise_server_exceptions=False` gives a 500 instead, either is fine), then that a new session sees the entry's `interval_days`, `consecutive_remembered` and `next_review_at` unchanged and no event
+
+Review queue (`GET /api/review-queue`)
+
+- [ ] An empty database returns 200 with `[]`
+- [ ] The queue contains exactly the stored entries for which `is_due(meaning, next_review_at, now)` from `app/services/scheduling.py` is true, as full `VocabularyEntry` objects equal to their `GET /api/entries/{id}`. Filtering by `next_review_at` in SQL first is fine, but `is_due` decides
+- [ ] Excluded: an entry without a meaning; a complete entry not yet due; a complete entry with a null `next_review_at` (stored through `db`); and an entry stored through `db` with a whitespace-only meaning and an overdue `next_review_at`, which proves the queue uses the service's blank check, not `meaning IS NOT NULL`
+- [ ] Time boundary (testing guidelines §8.2): an entry created at the clock start is not in the queue at start + 1 day − 1 second, is in it at exactly start + 1 day (`<=`), and is still in it at start + 1 day + 1 second
+- [ ] Order is `next_review_at` ascending, most overdue first: three entries with overdue dates set through `db` come back oldest date first, whatever their creation order. Entries with the same `next_review_at` are ordered by ID ascending, so the order is deterministic (the test clock makes equal timestamps common)
+- [ ] After a review the entry leaves the queue, and it comes back when the clock reaches its new `next_review_at`
+- [ ] An entry whose meaning is cleared with `PUT` leaves the queue; one that is deleted leaves it too
+- [ ] Not-yet-due complete entries stay out of the queue even though they can be reviewed (the "Review again" round is built by the frontend from the entry list, not from this endpoint)
+
+Review events (`GET /api/review-events`)
+
+- [ ] An empty database returns 200 with `[]`
+- [ ] Each event has the six `ReviewEvent` fields from `openapi.yaml`, with `id` and `vocabulary_entry_id` as JSON strings and `reviewed_at` as an ISO 8601 UTC timestamp, for example `2026-01-11T12:00:00Z`
+- [ ] Events from several entries are returned oldest first by `reviewed_at`. Events with the same `reviewed_at` are ordered by ID ascending, which is submission order
+- [ ] `?entry_id=<id>` returns only that entry's events, in the same order
+- [ ] An unknown `entry_id` (`999`) returns 200 with `[]`. So do the non-canonical values from `NON_CANONICAL_IDS` (`abc`, `01`, `-1`, `99999999999999999999` and the rest; none of them is blank), never 422 or 500
+- [ ] Omitting `entry_id` returns every event
+- [ ] A present but blank `entry_id` is rejected, fail closed (owner decision, 2026-11-09), and never treated as "no filter" or as `[]`:
+  - `?entry_id=` returns 422 with a single `detail` item whose `loc` is `["query", "entry_id"]` and whose `type` is `string_too_short`
+  - `?entry_id=%20%20` (two spaces) and `?entry_id=%09` (a tab) return 422 with a single `detail` item whose `loc` is `["query", "entry_id"]` and whose `type` is `string_pattern_mismatch`
+  - The tests send the raw query string (`client.get("/api/review-events?entry_id=")`), so the client library can't drop the empty value, and each test first stores at least one event so a wrong 200 with every event would be visible
+  - To tell empty from missing, the parameter is declared optional with no empty-string default, for example `entry_id: Annotated[str | None, Query(min_length=1, pattern=r"\S")] = None`. A plain `str` with default `""` (as the current draft has) can't make the distinction and doesn't meet this criterion
+- [ ] Events created through `POST …/reviews` show up here with the values the submission stored
+- [ ] After `DELETE /api/entries/{id}`, that entry's events are gone from both the filtered and the unfiltered list, and other entries' events are unchanged (the database cascade from #3 and #6, now shown through the API)
+
+Generated schema
+
+- [ ] The routes are under the `Reviews` tag with the `operationId`s from `openapi.yaml`: `submitReview`, `getReviewQueue` and `listReviewEvents`
+- [ ] In `/openapi.json`, `POST /api/entries/{id}/reviews` declares `id` as a path parameter with `type: string` and declares the 404 and 409 responses
+- [ ] In `/openapi.json`, `GET /api/review-events` declares `entry_id` as a query parameter with `required: false` whose string schema has `minLength: 1` and `pattern: \S`, and declares a 422 response. FastAPI writes the optional parameter as `anyOf: [{type: string, minLength: 1, pattern: \S}, {type: null}]`; that is fine here, and the exact comparison with `openapi.yaml` is #12's
+- [ ] `openapi.yaml` is updated for this one parameter: under `GET /review-events`, the `entry_id` schema gets `minLength: 1` and `pattern: '\S'`, and its description says that an unknown ID returns an empty list, that omitting it returns every event, and that an empty or whitespace-only value returns 422. The 422 `ValidationError` response is already listed there and stays
+
+Database checks: follow-up F7, moved here from #21's QA
+
+- [ ] In `tests/test_models.py`, a raw SQL `UPDATE` that sets `consecutive_remembered` to -1 on an entry, and one that sets `previous_interval_days` or `next_interval_days` to 0 on a review event, each raise `IntegrityError` ("CHECK constraint failed"), and a new session still reads the old value. This extends `test_raw_update_to_a_zero_interval_is_rejected_and_the_value_is_kept`, which only covers `interval_days`
+- [ ] In `tests/test_models.py`, saving a `ReviewEvent` with `previous_interval_days` 0 or `next_interval_days` 0 through the ORM raises `IntegrityError` on commit and stores no event, like `test_zero_interval_saved_through_the_orm_is_rejected_and_not_stored` does for entries
+
+Tests and docs
+
+- [ ] The API tests are in a new `backend/tests/test_reviews.py`, using the `client`, `clock`, `make_entry`, `db` and `session_factory` fixtures. Every test runs on its own temporary database, and the development-database guard in `tests/conftest.py` still passes
+- [ ] No mocking of the database or the scheduling service, no time-freezing library and no patching of `datetime`: time moves only through `clock.advance(...)`. Stored schedules and events that the API can't produce are set through `db` with the models. German test data with umlauts and ß (`die Straße`, `Äpfel`, `gemütlich`)
+- [ ] Each test asserts the status code and the response body (testing guidelines §8.3)
+- [ ] `uv run pytest` passes from `backend/`, including all existing tests
+- [ ] `backend/README.md` Layout lists `reviews.py` with its three routes and `test_reviews.py`. "Data model notes" says that a review changes only the three schedule fields (not `updated_at`), stores the entry and its event in one commit, and accepts not-yet-due entries. It also says that `GET /api/review-events` rejects a blank `entry_id` with 422
+- [ ] The issue comment includes the `_docs/testing-guidelines.md` §13 checklist and the §8.2 edge cases marked as tested or not applicable, and marks these §8.1 rows as covered at the API layer: "An entry without a meaning is incomplete and not in review" (queue endpoint) and "Each review is stored with its previous and next interval"
 
 ## Out of scope
 
-- Limits on sessions or daily reviews, which the spec does not include
+- Limits on session length or daily reviews, pagination of the queue or the events. The spec has none. Not planned
+- Deduplicating double clicks or retries (idempotency keys). Every `POST` is a review, as the spec's "Review again" needs. Preventing a double click is the review page's job; the frontend already submits one card at a time. Not planned
+- Undoing a review or editing review events. Not planned
+- Returning the event from `POST …/reviews`. The contract returns the entry. Not planned
+- The dashboard's weekly counts from review events, moved to #8
+- The frontend's HTTP calls for review, moved to #9 (HTTP client) and #10 (switch to the backend)
+- Showing review progress on return, and resuming a "Review again" round: follow-ups F5 and F6 in [`_docs/tasks.md`](https://github.com/tingxuanwu/vocab-kasten/blob/main/_docs/tasks.md#follow-ups-not-mvp)
+- Comparing the whole generated schema with `openapi.yaml`, moved to #12. Note for #12: FastAPI writes the optional `entry_id` as `anyOf` string or null, while `openapi.yaml` writes a plain optional string
+- Database files created before #21, which lack the interval checks: a stored interval of 0 there makes `schedule_after_review` raise and the request fail with 500. Not handled; the README tells developers to recreate the file, and F2 (Alembic) covers real data
+- Validating or repairing stored schedules outside 1/3/7/14/30. Not planned for the MVP, as in #6
 
 ## Constraints
 
-- Stay inside `backend/`
-- Use the service from T06
-- Save the schedule and event in one transaction
+- Stay inside `backend/`: new `app/api/reviews.py`, `app/api/__init__.py` (include the router), new `tests/test_reviews.py`, `tests/test_models.py` (F7 tests only) and `README.md`. The one exception outside `backend/` is the `entry_id` parameter of `GET /review-events` in `openapi.yaml` (see Generated schema); change nothing else there. Don't change `app/models/`, `app/schemas/`, `app/services/scheduling.py`, `app/clock.py` or `app/api/entries.py`. If a criterion looks wrong, say so in the issue comment instead
+- Reuse what exists rather than adding new helpers: from `app/api/entries.py`, `_get_or_404` (canonical-ID rule plus 404), `_parse_id` (for a non-blank `entry_id`, an unparsable value means `[]`), `NOT_FOUND` and `_to_response`, plus the `DbSession` and `Now` dependency aliases; `get_now` from `app/clock.py`; `get_db` from `app/database.py`. Keep the path parameter a string (`id: str`)
+- Use the #3 schemas as they are: `ReviewInput` for the body, `VocabularyEntry` for the submit and queue responses, and `app.schemas.review.ReviewEvent` for the events list. The model and the schema are both called `ReviewEvent`, so import one under an alias, as `entries.py` does with `EntryModel`. Don't return ORM objects (spec §9)
+- Pass the result to the service as its string value (`body.result.value`)
+- Return 409 with `HTTPException(status_code=409, detail="Incomplete entries cannot be reviewed")`, and use FastAPI's default 422 handler unchanged
+- Test helpers: reuse `NON_CANONICAL_IDS`, `set_stored_schedule` and `review_events_of` from `tests/test_entries.py` by importing them by name (never `import *`, which would collect that file's tests a second time), or move them into `tests/conftest.py` and update `test_entries.py`'s use of them. Don't copy them
+- Tests follow `_docs/testing-guidelines.md` §5, §7 and §8. Names describe the behaviour, for example `test_not_yet_due_entry_can_be_reviewed`
+- Don't add dependencies
 
 ### T10: Dashboard endpoint ([#8](https://github.com/tingxuanwu/vocab-kasten/issues/8))
 

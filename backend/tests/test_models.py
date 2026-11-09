@@ -479,6 +479,36 @@ def test_raw_update_to_a_zero_interval_is_rejected_and_the_value_is_kept(db, ses
         assert fresh.get(VocabularyEntry, entry.id).interval_days == 7
 
 
+def test_raw_update_to_a_negative_count_is_rejected_and_the_value_is_kept(db, session_factory):
+    entry = make_entry(db, meaning="apples", interval_days=7, consecutive_remembered=2)
+
+    with pytest.raises(IntegrityError, match="CHECK constraint failed"):
+        db.execute(
+            text("UPDATE vocabulary_entries SET consecutive_remembered = -1 WHERE id = :id"),
+            {"id": entry.id},
+        )
+    db.rollback()
+
+    with session_factory() as fresh:
+        assert fresh.get(VocabularyEntry, entry.id).consecutive_remembered == 2
+
+
+@pytest.mark.parametrize("column", ["previous_interval_days", "next_interval_days"])
+def test_raw_update_to_a_zero_review_interval_is_rejected_and_the_value_is_kept(
+    db, session_factory, column
+):
+    entry = make_entry(db, meaning="apples", interval_days=7)
+    event = make_event(db, entry, previous_interval_days=3, next_interval_days=7)
+
+    with pytest.raises(IntegrityError, match="CHECK constraint failed"):
+        db.execute(text(f"UPDATE review_events SET {column} = 0 WHERE id = :id"), {"id": event.id})
+    db.rollback()
+
+    with session_factory() as fresh:
+        stored = fresh.get(ReviewEvent, event.id)
+        assert (stored.previous_interval_days, stored.next_interval_days) == (3, 7)
+
+
 def test_zero_interval_saved_through_the_orm_is_rejected_and_not_stored(db):
     db.add(VocabularyEntry(term="Äpfel", created_at=T0, updated_at=T0, interval_days=0))
 
@@ -487,6 +517,21 @@ def test_zero_interval_saved_through_the_orm_is_rejected_and_not_stored(db):
     db.rollback()
 
     assert entry_count(db) == 0
+
+
+@pytest.mark.parametrize("column", ["previous_interval_days", "next_interval_days"])
+def test_zero_review_interval_saved_through_the_orm_is_rejected_and_not_stored(db, column):
+    entry = make_entry(db, meaning="apples", interval_days=1)
+    values = {"previous_interval_days": 1, "next_interval_days": 3} | {column: 0}
+    db.add(
+        ReviewEvent(vocabulary_entry_id=entry.id, reviewed_at=T0, result="remembered", **values)
+    )
+
+    with pytest.raises(IntegrityError, match="CHECK constraint failed"):
+        db.commit()
+    db.rollback()
+
+    assert event_count(db) == 0
 
 
 def test_the_smallest_allowed_values_are_stored_and_read_back(db, session_factory):
