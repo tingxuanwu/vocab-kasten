@@ -1,4 +1,4 @@
-"""Dashboard statistics for the current calendar week (spec §6.7, openapi.yaml `getDashboardStats`).
+"""Dashboard statistics for the current calendar week (spec §6.7, `getDashboardStats`).
 
 Pure functions: no database, web or settings code, and no reading of the real clock. The
 caller passes the review events, `now` (timezone-aware) and the time zone that decides
