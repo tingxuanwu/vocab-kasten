@@ -139,6 +139,26 @@ def test_entry_input_ignores_the_extra_fields_the_edit_form_sends():
     }
 
 
+def test_entry_input_drops_out_of_range_schedule_values_instead_of_rejecting_them():
+    # Issue #21: the response schema rejects these values, but the request schema ignores them.
+    body = {
+        "term": "gemütlich",
+        "meaning": "cosy",
+        "interval_days": 0,
+        "consecutive_remembered": -1,
+    }
+
+    parsed = EntryInput.model_validate(body)
+
+    assert parsed.model_dump() == {
+        "term": "gemütlich",
+        "meaning": "cosy",
+        "explanation": None,
+        "example_sentence": None,
+        "example_translation": None,
+    }
+
+
 # EntryInput length limits (decided by the user). Literal values, so a changed limit in
 # app/schemas fails here instead of silently passing.
 
@@ -378,6 +398,86 @@ def test_negative_consecutive_remembered_is_rejected():
     assert error_fields(exc) == {"consecutive_remembered"}
 
 
+# Intervals (issue #21): at least 1 day, null only where the field is nullable
+
+
+def review_event_json(**overrides) -> dict:
+    # The first review of a new entry: remembered, from the 1-day interval to 3 days.
+    return {
+        "id": 7,
+        "vocabulary_entry_id": 42,
+        "reviewed_at": T0,
+        "result": "remembered",
+        "previous_interval_days": 1,
+        "next_interval_days": 3,
+    } | overrides
+
+
+INTERVAL_FIELDS = [
+    (VocabularyEntry, entry_json, "interval_days"),
+    (ReviewEvent, review_event_json, "previous_interval_days"),
+    (ReviewEvent, review_event_json, "next_interval_days"),
+]
+INTERVAL_IDS = [field for _, _, field in INTERVAL_FIELDS]
+
+
+@pytest.mark.parametrize("model, body, field", INTERVAL_FIELDS, ids=INTERVAL_IDS)
+def test_an_interval_of_one_day_is_accepted(model, body, field):
+    assert getattr(model.model_validate(body(**{field: 1})), field) == 1
+
+
+@pytest.mark.parametrize("value", [0, -1])
+@pytest.mark.parametrize("model, body, field", INTERVAL_FIELDS, ids=INTERVAL_IDS)
+def test_a_zero_or_negative_interval_is_rejected(model, body, field, value):
+    with pytest.raises(ValidationError) as exc:
+        model.model_validate(body(**{field: value}))
+
+    assert error_fields(exc) == {field}
+
+
+@pytest.mark.parametrize(
+    "model, body, field",
+    [(VocabularyEntry, entry_json, "interval_days"), (ReviewEvent, review_event_json, "previous_interval_days")],
+    ids=["interval_days", "previous_interval_days"],
+)
+def test_a_null_interval_is_accepted_where_the_field_is_nullable(model, body, field):
+    assert getattr(model.model_validate(body(**{field: None})), field) is None
+
+
+def test_a_null_next_interval_is_rejected():
+    with pytest.raises(ValidationError) as exc:
+        ReviewEvent.model_validate(review_event_json(next_interval_days=None))
+
+    assert error_fields(exc) == {"next_interval_days"}
+
+
+@pytest.mark.parametrize(
+    "previous, following",
+    [(1, 3), (None, 1)],
+    ids=["first-review-of-a-new-entry", "no-previous-interval"],
+)
+def test_realistic_review_events_still_validate(previous, following):
+    event = ReviewEvent.model_validate(
+        review_event_json(previous_interval_days=previous, next_interval_days=following)
+    )
+
+    assert (event.previous_interval_days, event.next_interval_days) == (previous, following)
+
+
+def test_zero_consecutive_remembered_is_accepted():
+    assert VocabularyEntry.model_validate(entry_json(consecutive_remembered=0)).consecutive_remembered == 0
+
+
+def test_generated_schemas_declare_the_minimum_intervals_and_count():
+    entry = VocabularyEntry.model_json_schema()["properties"]
+    event = ReviewEvent.model_json_schema()["properties"]
+
+    assert {"minimum": 1, "type": "integer"} in entry["interval_days"]["anyOf"]
+    assert {"minimum": 1, "type": "integer"} in event["previous_interval_days"]["anyOf"]
+    assert event["next_interval_days"]["minimum"] == 1
+    assert entry["consecutive_remembered"]["minimum"] == 0
+
+
 # Dashboard
 
 
@@ -458,3 +558,20 @@ def test_required_and_nullable_fields_match_openapi(model: type[BaseModel]):
     nullable = {name for name, prop in generated["properties"].items() if is_nullable(prop)}
     expected_nullable = {name for name, prop in expected["properties"].items() if is_nullable(prop)}
     assert nullable == expected_nullable
+
+
+def minimum(prop: dict) -> int | None:
+    """minimum of a property, also when it sits on the integer branch of an anyOf."""
+    if "minimum" in prop:
+        return prop["minimum"]
+    found = {minimum(option) for option in prop.get("anyOf", [])} - {None}
+    return found.pop() if found else None
+
+
+@pytest.mark.parametrize("model", SCHEMA_CLASSES, ids=lambda m: m.__name__)
+def test_minimums_match_openapi(model: type[BaseModel]):
+    # Issue #21: every `minimum` on either side, so one added or changed on only one side fails.
+    expected = {name: minimum(prop) for name, prop in OPENAPI[model.__name__]["properties"].items()}
+    generated = {name: minimum(prop) for name, prop in model.model_json_schema()["properties"].items()}
+
+    assert generated == expected

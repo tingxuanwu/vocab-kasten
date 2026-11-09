@@ -4,7 +4,7 @@ from enum import StrEnum
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict
 
-from app.schemas.types import Id
+from app.schemas.types import Id, PositiveDays
 
 
 class ReviewResult(StrEnum):
@@ -23,5 +23,5 @@ class ReviewEvent(BaseModel):
     vocabulary_entry_id: Id
     reviewed_at: AwareDatetime
     result: ReviewResult
-    previous_interval_days: int | None
-    next_interval_days: int
+    previous_interval_days: PositiveDays | None
+    next_interval_days: PositiveDays

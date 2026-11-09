@@ -1027,8 +1027,8 @@ def test_server_owned_fields_are_ignored_when_the_meaning_changes(
 
 @pytest.mark.parametrize(
     "extra",
-    [{"interval_days": "abc"}, {"consecutive_remembered": -1}],
-    ids=["interval-not-a-number", "negative-count"],
+    [{"interval_days": "abc"}, {"consecutive_remembered": -1}, {"interval_days": 0}],
+    ids=["interval-not-a-number", "negative-count", "zero-interval"],
 )
 def test_ignored_fields_are_not_type_checked(client, complete_entry, extra):
     response = put(client, complete_entry["id"], {"term": "gemütlich", "meaning": "cosy", **extra})

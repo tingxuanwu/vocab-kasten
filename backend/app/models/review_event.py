@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Enum, ForeignKey, Integer
+from sqlalchemy import CheckConstraint, Enum, ForeignKey, Integer
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -19,7 +19,17 @@ REVIEW_RESULTS = ("again", "remembered")
 
 class ReviewEvent(Base):
     __tablename__ = "review_events"
-    __table_args__ = {"sqlite_autoincrement": True}
+    __table_args__ = (
+        CheckConstraint(
+            "previous_interval_days IS NULL OR previous_interval_days >= 1",
+            name="ck_review_events_previous_interval_days_positive",
+        ),
+        CheckConstraint(
+            "next_interval_days >= 1",
+            name="ck_review_events_next_interval_days_positive",
+        ),
+        {"sqlite_autoincrement": True},
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     vocabulary_entry_id: Mapped[int] = mapped_column(

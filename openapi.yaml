@@ -404,6 +404,7 @@ components:
           description: Null when the entry is incomplete
         interval_days:
           type: [integer, 'null']
+          minimum: 1
           description: Null when the entry is incomplete
         consecutive_remembered:
           type: integer
@@ -441,8 +442,10 @@ components:
           $ref: '#/components/schemas/ReviewResult'
         previous_interval_days:
           type: [integer, 'null']
+          minimum: 1
         next_interval_days:
           type: integer
+          minimum: 1
     DashboardStats:
       type: object
       required: [total_entries, reviewed_this_week, weekly_activity]
