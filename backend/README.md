@@ -67,14 +67,18 @@ app/
   database.py   engine, SQLite-only setup (foreign keys, file folder), sessions, get_db dependency
   models/       SQLAlchemy models: vocabulary_entries and review_events, UTC timestamp column type
   schemas/      Pydantic request and response schemas, named after the openapi.yaml components
-  services/     scheduling rules (scheduling.py): complete, due, intervals; pure, `now` passed in
+  services/     pure rules, `now` passed in, no database
+    scheduling.py  complete, due, intervals
+    dashboard.py   calendar week (Monday to Sunday) in a time zone, distinct entries and events per day
   api/          routers, one module per resource (#5 to #8)
     entries.py  POST, GET /api/entries (list and search), and GET, PUT, DELETE /api/entries/{id}
     reviews.py  POST /api/entries/{id}/reviews, GET /api/review-queue and GET /api/review-events
+    dashboard.py  GET /api/dashboard: total entries, distinct words reviewed this week, reviews per day
 tests/
   conftest.py   settings, client, clock, make_entry, session_factory and db fixtures with a temporary database
   test_entries.py  create, get, list, search, update and delete entries through the API, incl. the delete cascade
   test_reviews.py  submit reviews, the review queue and review events through the API
+  test_dashboard.py  dashboard week rules without a database, and GET /api/dashboard through the API
   test_database.py  database URL, startup errors, SQLite setup
   test_models.py   tables, constraints (incl. interval and count checks), cascade deletes, text and timestamps
   test_schemas.py  validation, JSON output and the match with openapi.yaml
@@ -106,4 +110,6 @@ tests/
 - `PUT /api/entries/{id}` replaces every editable field: an omitted optional field becomes null, and an omitted meaning makes the entry incomplete. Server-owned fields in the body (`id`, timestamps, schedule) and unknown fields are ignored, not checked. `updated_at` is set to "now"; `created_at` never changes. The schedule changes only through `schedule_after_edit` in `app/services/scheduling.py`, called with the stored and new meanings and the stored schedule before anything is modified, and its result is stored as is: the endpoint doesn't validate or repair stored values, so a complete entry stored without a schedule keeps it on a meaning change. Review events are kept on update. `PUT` and `DELETE` use the same canonical-ID rule as `GET` (404 otherwise), and `PUT` validates the body first, so an invalid body to an unknown ID is a 422.
 - `POST /api/entries/{id}/reviews` reschedules only through `schedule_after_review` in `app/services/scheduling.py`, called before anything on the entry changes. A review changes only `interval_days`, `consecutive_remembered` and `next_review_at`; `updated_at` stays, because it records the learner's last edit. The new schedule and the review event are saved in one commit, so if storing the event fails, the schedule is unchanged. Entries that are not yet due are accepted ("Review again"); an entry without a meaning returns 409, an unknown or non-canonical ID 404, and an invalid body 422 (checked first). "Now" is read once per request, so the event's `reviewed_at` and the new `next_review_at` come from the same instant. Every submission is a separate review; nothing is deduplicated.
 - `GET /api/review-queue` returns the entries `is_due` accepts (complete by the service's blank check, `next_review_at` at or before now), ordered by `next_review_at` and then `id`, both ascending.
+- `GET /api/dashboard` derives everything on each request: `total_entries` counts every entry (complete or not), and `reviewed_this_week` and `weekly_activity` come from `review_events` in the ISO calendar week, Monday to Sunday, that contains today in the `timezone` query parameter (default `UTC`). An event belongs to the date its `reviewed_at` falls on in that zone; only Monday to today count, so days after today are 0. The week and dates are computed in `app/services/dashboard.py`. `timezone` must exactly match a name in `zoneinfo.available_timezones()`; anything else (unknown, wrong case, blank, an offset) is a 422 on `["query", "timezone"]`.
+- Time zones come from the `tzdata` package (a runtime dependency), so the backend does not depend on the system's time zone data, for example in a slim Docker image. `test_time_zones_work_from_the_tzdata_package_without_system_data` proves this with `PYTHONTZPATH` pointing at no data.
 - `GET /api/review-events` lists events by `reviewed_at` and then `id`, both ascending. `entry_id` filters by entry: omitting it returns every event, an unknown or non-canonical value returns `[]`, and a blank value (empty or whitespace-only) is rejected with 422 rather than read as "no filter".
