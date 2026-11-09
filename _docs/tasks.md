@@ -970,15 +970,22 @@ Review events (`GET /api/review-events`)
 - [ ] Each event has the six `ReviewEvent` fields from `openapi.yaml`, with `id` and `vocabulary_entry_id` as JSON strings and `reviewed_at` as an ISO 8601 UTC timestamp, for example `2026-01-11T12:00:00Z`
 - [ ] Events from several entries are returned oldest first by `reviewed_at`. Events with the same `reviewed_at` are ordered by ID ascending, which is submission order
 - [ ] `?entry_id=<id>` returns only that entry's events, in the same order
-- [ ] An unknown `entry_id` (`999`) returns 200 with `[]`. So do the non-canonical values from `NON_CANONICAL_IDS`, never 422 or 500
-- [ ] An empty `?entry_id=` returns every event, the same as no parameter, matching the frontend mock (`!entryId`). A test pins this
+- [ ] An unknown `entry_id` (`999`) returns 200 with `[]`. So do the non-canonical values from `NON_CANONICAL_IDS` (`abc`, `01`, `-1`, `99999999999999999999` and the rest; none of them is blank), never 422 or 500
+- [ ] Omitting `entry_id` returns every event
+- [ ] A present but blank `entry_id` is rejected, fail closed (owner decision, 2026-11-09), and never treated as "no filter" or as `[]`:
+  - `?entry_id=` returns 422 with a single `detail` item whose `loc` is `["query", "entry_id"]` and whose `type` is `string_too_short`
+  - `?entry_id=%20%20` (two spaces) and `?entry_id=%09` (a tab) return 422 with a single `detail` item whose `loc` is `["query", "entry_id"]` and whose `type` is `string_pattern_mismatch`
+  - The tests send the raw query string (`client.get("/api/review-events?entry_id=")`), so the client library can't drop the empty value, and each test first stores at least one event so a wrong 200 with every event would be visible
+  - To tell empty from missing, the parameter is declared optional with no empty-string default, for example `entry_id: Annotated[str | None, Query(min_length=1, pattern=r"\S")] = None`. A plain `str` with default `""` (as the current draft has) can't make the distinction and doesn't meet this criterion
 - [ ] Events created through `POST …/reviews` show up here with the values the submission stored
 - [ ] After `DELETE /api/entries/{id}`, that entry's events are gone from both the filtered and the unfiltered list, and other entries' events are unchanged (the database cascade from #3 and #6, now shown through the API)
 
 Generated schema
 
 - [ ] The routes are under the `Reviews` tag with the `operationId`s from `openapi.yaml`: `submitReview`, `getReviewQueue` and `listReviewEvents`
-- [ ] In `/openapi.json`, `POST /api/entries/{id}/reviews` declares `id` as a path parameter with `type: string` and declares the 404 and 409 responses; `GET /api/review-events` declares an optional `entry_id` query parameter of `type: string`
+- [ ] In `/openapi.json`, `POST /api/entries/{id}/reviews` declares `id` as a path parameter with `type: string` and declares the 404 and 409 responses
+- [ ] In `/openapi.json`, `GET /api/review-events` declares `entry_id` as a query parameter with `required: false` whose string schema has `minLength: 1` and `pattern: \S`, and declares a 422 response. FastAPI writes the optional parameter as `anyOf: [{type: string, minLength: 1, pattern: \S}, {type: null}]`; that is fine here, and the exact comparison with `openapi.yaml` is #12's
+- [ ] `openapi.yaml` is updated for this one parameter: under `GET /review-events`, the `entry_id` schema gets `minLength: 1` and `pattern: '\S'`, and its description says that an unknown ID returns an empty list, that omitting it returns every event, and that an empty or whitespace-only value returns 422. The 422 `ValidationError` response is already listed there and stays
 
 Database checks: follow-up F7, moved here from #21's QA
 
@@ -991,7 +998,7 @@ Tests and docs
 - [ ] No mocking of the database or the scheduling service, no time-freezing library and no patching of `datetime`: time moves only through `clock.advance(...)`. Stored schedules and events that the API can't produce are set through `db` with the models. German test data with umlauts and ß (`die Straße`, `Äpfel`, `gemütlich`)
 - [ ] Each test asserts the status code and the response body (testing guidelines §8.3)
 - [ ] `uv run pytest` passes from `backend/`, including all existing tests
-- [ ] `backend/README.md` Layout lists `reviews.py` with its three routes and `test_reviews.py`. "Data model notes" says that a review changes only the three schedule fields (not `updated_at`), stores the entry and its event in one commit, and accepts not-yet-due entries
+- [ ] `backend/README.md` Layout lists `reviews.py` with its three routes and `test_reviews.py`. "Data model notes" says that a review changes only the three schedule fields (not `updated_at`), stores the entry and its event in one commit, and accepts not-yet-due entries. It also says that `GET /api/review-events` rejects a blank `entry_id` with 422
 - [ ] The issue comment includes the `_docs/testing-guidelines.md` §13 checklist and the §8.2 edge cases marked as tested or not applicable, and marks these §8.1 rows as covered at the API layer: "An entry without a meaning is incomplete and not in review" (queue endpoint) and "Each review is stored with its previous and next interval"
 
 ## Out of scope
@@ -1003,14 +1010,14 @@ Tests and docs
 - The dashboard's weekly counts from review events, moved to #8
 - The frontend's HTTP calls for review, moved to #9 (HTTP client) and #10 (switch to the backend)
 - Showing review progress on return, and resuming a "Review again" round: follow-ups F5 and F6 in [`_docs/tasks.md`](https://github.com/tingxuanwu/vocab-kasten/blob/main/_docs/tasks.md#follow-ups-not-mvp)
-- Comparing the whole generated schema with `openapi.yaml`, moved to #12. Note for #12: `openapi.yaml` lists a 422 for `GET /review-events`, but with a string `entry_id` the endpoint never returns one
+- Comparing the whole generated schema with `openapi.yaml`, moved to #12. Note for #12: FastAPI writes the optional `entry_id` as `anyOf` string or null, while `openapi.yaml` writes a plain optional string
 - Database files created before #21, which lack the interval checks: a stored interval of 0 there makes `schedule_after_review` raise and the request fail with 500. Not handled; the README tells developers to recreate the file, and F2 (Alembic) covers real data
 - Validating or repairing stored schedules outside 1/3/7/14/30. Not planned for the MVP, as in #6
 
 ## Constraints
 
-- Stay inside `backend/`: new `app/api/reviews.py`, `app/api/__init__.py` (include the router), new `tests/test_reviews.py`, `tests/test_models.py` (F7 tests only) and `README.md`. Don't change `openapi.yaml`, `app/models/`, `app/schemas/`, `app/services/scheduling.py`, `app/clock.py` or `app/api/entries.py`. If a criterion looks wrong, say so in the issue comment instead
-- Reuse what exists rather than adding new helpers: from `app/api/entries.py`, `_get_or_404` (canonical-ID rule plus 404), `_parse_id` (for `entry_id`, an unparsable value means `[]`), `NOT_FOUND` and `_to_response`, plus the `DbSession` and `Now` dependency aliases; `get_now` from `app/clock.py`; `get_db` from `app/database.py`. Keep the path parameter a string (`id: str`)
+- Stay inside `backend/`: new `app/api/reviews.py`, `app/api/__init__.py` (include the router), new `tests/test_reviews.py`, `tests/test_models.py` (F7 tests only) and `README.md`. The one exception outside `backend/` is the `entry_id` parameter of `GET /review-events` in `openapi.yaml` (see Generated schema); change nothing else there. Don't change `app/models/`, `app/schemas/`, `app/services/scheduling.py`, `app/clock.py` or `app/api/entries.py`. If a criterion looks wrong, say so in the issue comment instead
+- Reuse what exists rather than adding new helpers: from `app/api/entries.py`, `_get_or_404` (canonical-ID rule plus 404), `_parse_id` (for a non-blank `entry_id`, an unparsable value means `[]`), `NOT_FOUND` and `_to_response`, plus the `DbSession` and `Now` dependency aliases; `get_now` from `app/clock.py`; `get_db` from `app/database.py`. Keep the path parameter a string (`id: str`)
 - Use the #3 schemas as they are: `ReviewInput` for the body, `VocabularyEntry` for the submit and queue responses, and `app.schemas.review.ReviewEvent` for the events list. The model and the schema are both called `ReviewEvent`, so import one under an alias, as `entries.py` does with `EntryModel`. Don't return ORM objects (spec §9)
 - Pass the result to the service as its string value (`body.result.value`)
 - Return 409 with `HTTPException(status_code=409, detail="Incomplete entries cannot be reviewed")`, and use FastAPI's default 422 handler unchanged
