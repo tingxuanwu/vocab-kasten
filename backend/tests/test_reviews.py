@@ -673,12 +673,30 @@ def test_non_canonical_entry_id_returns_no_events(client, reviewed_pair, raw_id)
     assert response.json() == []
 
 
-def test_empty_entry_id_returns_every_event(client, reviewed_pair):
-    response = client.get("/api/review-events?entry_id=")
+def test_omitted_entry_id_returns_every_event(client, reviewed_pair):
+    response = client.get("/api/review-events")
 
     assert response.status_code == 200
     assert len(response.json()) == 4
-    assert response.json() == events(client)
+
+
+@pytest.mark.parametrize(
+    "raw_value, error_type",
+    [("", "string_too_short"), ("%20%20", "string_pattern_mismatch"),
+     ("%09", "string_pattern_mismatch")],
+    ids=["empty", "two-spaces", "tab"],
+)
+def test_blank_entry_id_is_rejected_with_422(client, reviewed_pair, raw_value, error_type):
+    # The fixture stored events, so a wrong 200 with every event would show. The raw query
+    # string is sent as written, so the client can't drop the empty value.
+    assert len(events(client)) == 4
+
+    response = client.get(f"/api/review-events?entry_id={raw_value}")
+
+    assert response.status_code == 422
+    [item] = response.json()["detail"]
+    assert item["loc"] == ["query", "entry_id"]
+    assert item["type"] == error_type
 
 
 def test_deleting_an_entry_removes_its_events_from_both_lists(client, reviewed_pair):
@@ -721,4 +739,7 @@ def test_review_parameters_and_responses_in_the_generated_schema(client):
     listing = paths["/api/review-events"]["get"]
     [entry_id] = listing["parameters"]
     assert (entry_id["name"], entry_id["in"], entry_id["required"]) == ("entry_id", "query", False)
-    assert entry_id["schema"]["type"] == "string"
+    # FastAPI writes the optional parameter as anyOf string or null (#12 compares the rest).
+    [string_schema] = [s for s in entry_id["schema"]["anyOf"] if s.get("type") == "string"]
+    assert (string_schema["minLength"], string_schema["pattern"]) == (1, r"\S")
+    assert "422" in listing["responses"]

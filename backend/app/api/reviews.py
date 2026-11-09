@@ -1,6 +1,8 @@
 """Reviews: submit a review, the review queue and review events (openapi.yaml `Reviews` tag)."""
 
-from fastapi import APIRouter, HTTPException, status
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import select
 
 from app.api.entries import DbSession, Now, _get_or_404, _parse_id, _to_response
@@ -83,12 +85,15 @@ def get_review_queue(db: DbSession, now: Now) -> list[VocabularyEntry]:
     operation_id="listReviewEvents",
     summary="List review events",
 )
-def list_review_events(db: DbSession, entry_id: str = "") -> list[ReviewEvent]:
-    # A plain `str` default (not `str | None`) keeps the generated schema at `type: string`.
-    # An empty entry_id means no filter, as in the frontend mock (`!entryId`), and an ID no
-    # entry can have means no events, never a 422.
+def list_review_events(
+    db: DbSession,
+    # Optional with no empty-string default, so a present but blank value can be rejected
+    # (fail closed, 422) instead of being read as "no filter".
+    entry_id: Annotated[str | None, Query(min_length=1, pattern=r"\S")] = None,
+) -> list[ReviewEvent]:
+    # Omitted means every event. An ID no entry can have means no events, never a 422.
     query = select(EventModel).order_by(EventModel.reviewed_at, EventModel.id)
-    if entry_id:
+    if entry_id is not None:
         key = _parse_id(entry_id)
         if key is None:
             return []
