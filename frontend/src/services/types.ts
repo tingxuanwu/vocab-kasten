@@ -33,6 +33,40 @@ export interface EntryInput {
   example_translation?: string | null;
 }
 
+/**
+ * Longest text the backend accepts for each field, in Unicode code points
+ * (openapi.yaml `EntryInput` maxLength).
+ */
+export const MAX_LENGTHS = {
+  term: 100,
+  meaning: 250,
+  explanation: 1000,
+  example_sentence: 250,
+  example_translation: 250,
+} as const satisfies Record<keyof EntryInput, number>;
+
+/**
+ * The error for a value over its field's limit, or null. Counts code points of the raw value,
+ * before trimming, as the backend does, so "😀" counts as 1.
+ */
+export function lengthError(
+  field: keyof EntryInput,
+  value: string | null | undefined,
+): string | null {
+  const max = MAX_LENGTHS[field];
+  return value != null && [...value].length > max ? `Keep this under ${max} characters.` : null;
+}
+
+// Display helpers only: the backend decides which entries can be reviewed (spec §6.6).
+export function isBlank(v: string | null | undefined): boolean {
+  return v == null || v.trim() === "";
+}
+
+/** Whether the entry has a meaning, for the "No meaning yet" badge and practice rounds. */
+export function isComplete(e: Pick<VocabularyEntry, "meaning">): boolean {
+  return !isBlank(e.meaning);
+}
+
 export interface DashboardStats {
   total_entries: number;
   reviewed_this_week: number;

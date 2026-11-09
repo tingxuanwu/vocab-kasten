@@ -1,5 +1,5 @@
 // HTTP implementation of VocabService against the real backend (openapi.yaml).
-// Not used by the app yet: services/index.ts still selects the mock (#10).
+// Selected by services/index.ts; component tests replace it with an in-memory double.
 import {
   NotFoundError,
   ValidationError,

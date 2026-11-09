@@ -1,15 +1,12 @@
-// Single entry point for all backend calls. Swap the implementation here
-// (e.g. an HTTP client to a real API) without touching any UI code.
-import { createMockService } from "./mock";
+// Single entry point for all backend calls. The app talks to the real backend through the
+// HTTP client; routes import `services` and `queryKeys` from here only.
+import { createHttpService } from "./http";
 import type { VocabService } from "./types";
 
 export * from "./types";
+export { HttpError } from "./http";
 
-export const services: VocabService = createMockService({
-  storageKey: "vocabkasten.mock.v1",
-  seed: true,
-  latencyMs: 150,
-});
+export const services: VocabService = createHttpService();
 
 export const queryKeys = {
   entries: (search = "") => ["entries", search] as const,

@@ -2,8 +2,14 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
-import { queryKeys, services, type ReviewResult } from "@/services";
-import { isComplete } from "@/services/scheduler";
+import {
+  isComplete,
+  NotFoundError,
+  queryKeys,
+  services,
+  ValidationError,
+  type ReviewResult,
+} from "@/services";
 import { btn, ErrorNote, Loading } from "@/components/AppShell";
 
 export const Route = createFileRoute("/review")({
@@ -57,17 +63,31 @@ function ReviewPage() {
   });
 
   const submit = useMutation({
-    mutationFn: ({ id, result }: { id: string; result: ReviewResult }) => services.submitReview(id, result),
+    mutationFn: ({ id, result }: { id: string; result: ReviewResult }) =>
+      services.submitReview(id, result),
     onSuccess: () => {
       setDone((d) => d + 1);
-      setIndex((i) => i + 1);
-      setRevealed(false);
-      setShowExample(false);
-      qc.invalidateQueries({ queryKey: queryKeys.stats });
-      qc.invalidateQueries({ queryKey: queryKeys.all });
+      nextCard();
     },
-    onError: () => toast.error("Couldn't record that review. Please try again."),
+    onError: (error) => {
+      // Deleted (404) or lost its meaning (409) in another browser: asking again can't
+      // succeed, so skip the card instead of leaving the session stuck on it.
+      if (error instanceof NotFoundError || error instanceof ValidationError) {
+        toast.info("This word was changed elsewhere, so it was skipped.");
+        nextCard();
+        return;
+      }
+      toast.error("Couldn't record that review. Please try again.");
+    },
   });
+
+  function nextCard() {
+    setIndex((i) => i + 1);
+    setRevealed(false);
+    setShowExample(false);
+    qc.invalidateQueries({ queryKey: queryKeys.stats });
+    qc.invalidateQueries({ queryKey: queryKeys.all });
+  }
 
   if (q.isLoading) return <Loading />;
   if (q.error) return <ErrorNote message="Couldn't load your review cards." />;
@@ -77,13 +97,23 @@ function ReviewPage() {
   if (!card)
     return (
       <div className="index-card mx-auto max-w-lg p-10 text-center">
-        <h1 className="font-display text-3xl font-semibold">{done ? "Nice work!" : "Nothing to review right now"}</h1>
+        <h1 className="font-display text-3xl font-semibold">
+          {done ? "Nice work!" : "Nothing to review right now"}
+        </h1>
         <p className="mt-2 text-muted-foreground">
-          {done ? `You reviewed ${done} ${done === 1 ? "word" : "words"}.` : "Words with a meaning will show up here when they're due."}
+          {done
+            ? `You reviewed ${done} ${done === 1 ? "word" : "words"}.`
+            : "Words with a meaning will show up here when they're due."}
         </p>
         <div className="mt-6 flex justify-center gap-3">
-          <Link to="/vocabulary" className={btn.outline}>Go to vocabulary</Link>
-          <button className={btn.primary} disabled={restart.isPending} onClick={() => restart.mutate()}>
+          <Link to="/vocabulary" className={btn.outline}>
+            Go to vocabulary
+          </Link>
+          <button
+            className={btn.primary}
+            disabled={restart.isPending}
+            onClick={() => restart.mutate()}
+          >
             {restart.isPending ? "Loading…" : "Review again"}
           </button>
         </div>
@@ -92,21 +122,32 @@ function ReviewPage() {
 
   return (
     <div className="mx-auto max-w-lg space-y-4">
-      <p className="text-sm text-muted-foreground">Card {index + 1} of {cards.length}</p>
+      <p className="text-sm text-muted-foreground">
+        Card {index + 1} of {cards.length}
+      </p>
       <div className="index-card index-card-ruled flex min-h-72 flex-col items-center justify-center p-8 text-center">
-        <p className="font-display text-4xl font-semibold" data-testid="card-term">{card.term}</p>
+        <p className="font-display text-4xl font-semibold" data-testid="card-term">
+          {card.term}
+        </p>
         {revealed && (
           <div className="mt-6 space-y-3">
             <p className="text-xl">{card.meaning}</p>
-            {card.explanation && <p className="text-sm text-muted-foreground">{card.explanation}</p>}
+            {card.explanation && (
+              <p className="text-sm text-muted-foreground">{card.explanation}</p>
+            )}
             {card.example_sentence &&
               (showExample ? (
                 <div className="text-sm">
                   <p className="italic">{card.example_sentence}</p>
-                  {card.example_translation && <p className="text-muted-foreground">{card.example_translation}</p>}
+                  {card.example_translation && (
+                    <p className="text-muted-foreground">{card.example_translation}</p>
+                  )}
                 </div>
               ) : (
-                <button className="text-sm font-medium text-primary underline underline-offset-4" onClick={() => setShowExample(true)}>
+                <button
+                  className="text-sm font-medium text-primary underline underline-offset-4"
+                  onClick={() => setShowExample(true)}
+                >
                   Show example
                 </button>
               ))}
@@ -115,11 +156,25 @@ function ReviewPage() {
       </div>
       {revealed ? (
         <div className="grid grid-cols-2 gap-3">
-          <button className={btn.outline} disabled={submit.isPending} onClick={() => submit.mutate({ id: card.id, result: "again" })}>Again</button>
-          <button className={btn.success} disabled={submit.isPending} onClick={() => submit.mutate({ id: card.id, result: "remembered" })}>Remembered</button>
+          <button
+            className={btn.outline}
+            disabled={submit.isPending}
+            onClick={() => submit.mutate({ id: card.id, result: "again" })}
+          >
+            Again
+          </button>
+          <button
+            className={btn.success}
+            disabled={submit.isPending}
+            onClick={() => submit.mutate({ id: card.id, result: "remembered" })}
+          >
+            Remembered
+          </button>
         </div>
       ) : (
-        <button className={`${btn.primary} w-full`} onClick={() => setRevealed(true)} autoFocus>Reveal answer</button>
+        <button className={`${btn.primary} w-full`} onClick={() => setRevealed(true)} autoFocus>
+          Reveal answer
+        </button>
       )}
     </div>
   );

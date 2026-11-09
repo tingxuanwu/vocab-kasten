@@ -1,32 +1,24 @@
 import { describe, expect, it } from "vitest";
 import { createMockService } from "./mock";
-import { nextSchedule, DAY_MS } from "./scheduler";
 
+// Tests of the in-memory test double. The scheduling rules themselves are tested in
+// backend/tests/test_scheduling.py.
+const DAY_MS = 24 * 60 * 60 * 1000;
 const T0 = new Date("2026-01-10T12:00:00Z");
-function setup() {
-  let current = T0;
+function setup(start = T0) {
+  let current = start;
   const svc = createMockService({ now: () => current });
-  return { svc, advance: (days: number) => (current = new Date(current.getTime() + days * DAY_MS)) };
+  return {
+    svc,
+    advance: (days: number) => (current = new Date(current.getTime() + days * DAY_MS)),
+    setNow: (date: Date) => (current = date),
+  };
 }
-const daysFrom = (iso: string | null, from: Date) => (new Date(iso!).getTime() - from.getTime()) / DAY_MS;
-
-describe("scheduler", () => {
-  it("Remembered streak gives 3, 7, 14, 30, 30 days", () => {
-    let c = 0;
-    const got: number[] = [];
-    for (let i = 0; i < 5; i++) {
-      const s = nextSchedule(c, "remembered", T0);
-      c = s.consecutive_remembered;
-      got.push(s.interval_days);
-    }
-    expect(got).toEqual([3, 7, 14, 30, 30]);
-  });
-  it("Again resets to 1 day and count 0", () => {
-    const s = nextSchedule(3, "again", T0);
-    expect(s).toMatchObject({ interval_days: 1, consecutive_remembered: 0 });
-    expect(daysFrom(s.next_review_at, T0)).toBe(1);
-  });
-});
+// Local time, like the week the dashboard shows. 2026-01-12 is a Monday.
+const local = (day: number, hour = 12, minute = 0, second = 0) =>
+  new Date(2026, 0, day, hour, minute, second);
+const daysFrom = (iso: string | null, from: Date) =>
+  (new Date(iso!).getTime() - from.getTime()) / DAY_MS;
 
 describe("mock service", () => {
   it("rejects a blank term", async () => {
@@ -71,7 +63,11 @@ describe("mock service", () => {
     const { svc } = setup();
     const e = await svc.createEntry({ term: "Haus", meaning: "house" });
     const r = await svc.submitReview(e.id, "remembered");
-    const u = await svc.updateEntry(e.id, { term: "Haus", meaning: "house", explanation: "a building" });
+    const u = await svc.updateEntry(e.id, {
+      term: "Haus",
+      meaning: "house",
+      explanation: "a building",
+    });
     expect(u.next_review_at).toBe(r.next_review_at);
     expect(u.interval_days).toBe(3);
   });
@@ -105,7 +101,10 @@ describe("mock service", () => {
     await svc.createEntry({ term: "Hund", meaning: "dog" });
     await svc.createEntry({ term: "Hundemüde" });
     await svc.createEntry({ term: "Katze", meaning: "cat" });
-    expect((await svc.listEntries("hUND")).map((e) => e.term).sort()).toEqual(["Hund", "Hundemüde"]);
+    expect((await svc.listEntries("hUND")).map((e) => e.term).sort()).toEqual([
+      "Hund",
+      "Hundemüde",
+    ]);
     expect((await svc.listEntries("CAT")).map((e) => e.term)).toEqual(["Katze"]);
   });
 
@@ -116,21 +115,55 @@ describe("mock service", () => {
     expect(e.meaning).toBe("the Way");
   });
 
-  it("dashboard counts reviews over the last 7 days", async () => {
-    const { svc, advance } = setup();
-    const e = await svc.createEntry({ term: "a", meaning: "x" });
+  it("dashboard shows the calendar week, Monday to Sunday, around today", async () => {
+    const { svc } = setup(local(14)); // Wednesday
+    const s = await svc.getDashboardStats();
+    expect(s.weekly_activity.map((d) => d.date)).toEqual([
+      "2026-01-12",
+      "2026-01-13",
+      "2026-01-14",
+      "2026-01-15",
+      "2026-01-16",
+      "2026-01-17",
+      "2026-01-18",
+    ]);
+  });
+
+  it("dashboard counts reviews from Monday to today", async () => {
+    const { svc, setNow } = setup(local(12, 0, 0, 0)); // Monday 00:00
+    const e = await svc.createEntry({ term: "die Straße", meaning: "the street" });
     await svc.submitReview(e.id, "again");
-    advance(8);
+    setNow(local(14));
     await svc.submitReview(e.id, "remembered");
     const s = await svc.getDashboardStats();
     expect(s.total_entries).toBe(1);
     expect(s.reviewed_this_week).toBe(1);
-    expect(s.weekly_activity).toHaveLength(7);
-    expect(s.weekly_activity[6]?.count).toBe(1);
+    expect(s.weekly_activity.map((d) => d.count)).toEqual([1, 0, 1, 0, 0, 0, 0]);
+  });
+
+  it("dashboard doesn't count a review from last Sunday on Monday", async () => {
+    const { svc, setNow } = setup(local(11, 23, 59, 59)); // Sunday 23:59:59
+    const e = await svc.createEntry({ term: "Äpfel", meaning: "apples" });
+    await svc.submitReview(e.id, "remembered");
+    setNow(local(12, 0, 0, 30)); // Monday, seconds later
+    const s = await svc.getDashboardStats();
+    expect(s.weekly_activity[0]?.date).toBe("2026-01-12");
+    expect(s.reviewed_this_week).toBe(0);
+    expect(s.weekly_activity.every((d) => d.count === 0)).toBe(true);
+  });
+
+  it("dashboard shows 0 for days after today", async () => {
+    const { svc, setNow } = setup(local(16)); // Friday
+    const e = await svc.createEntry({ term: "Feierabend machen", meaning: "to finish work" });
+    await svc.submitReview(e.id, "remembered");
+    setNow(local(14)); // back to Wednesday: Friday is still to come
+    const s = await svc.getDashboardStats();
+    expect(s.weekly_activity.map((d) => d.count)).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    expect(s.reviewed_this_week).toBe(0);
   });
 
   it("dashboard counts each word once even when reviewed repeatedly", async () => {
-    const { svc } = setup();
+    const { svc } = setup(local(14));
     const a = await svc.createEntry({ term: "a", meaning: "x" });
     const b = await svc.createEntry({ term: "b", meaning: "y" });
     await svc.submitReview(a.id, "remembered");
@@ -139,6 +172,6 @@ describe("mock service", () => {
     await svc.submitReview(b.id, "remembered");
     const s = await svc.getDashboardStats();
     expect(s.reviewed_this_week).toBe(2);
-    expect(s.weekly_activity[6]?.count).toBe(4);
+    expect(s.weekly_activity.find((d) => d.date === "2026-01-14")?.count).toBe(4);
   });
 });
