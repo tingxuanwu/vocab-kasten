@@ -4,7 +4,7 @@ from typing import Annotated
 
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field
 
-from app.schemas.types import Id, NonNegativeInt
+from app.schemas.types import Id, NonNegativeInt, PositiveDays
 from app.services.scheduling import is_complete
 
 
@@ -68,5 +68,5 @@ class VocabularyEntry(BaseModel):
     created_at: AwareDatetime
     updated_at: AwareDatetime
     next_review_at: AwareDatetime | None
-    interval_days: int | None
+    interval_days: PositiveDays | None
     consecutive_remembered: NonNegativeInt

@@ -16,3 +16,6 @@ Id = Annotated[str, BeforeValidator(_id_to_str)]
 """An integer database key, carried and serialized as a string."""
 
 NonNegativeInt = Annotated[int, Field(ge=0)]
+
+PositiveDays = Annotated[int, Field(ge=1)]
+"""An interval in days. At least 1; the allowed values themselves are a scheduling rule (#4)."""
