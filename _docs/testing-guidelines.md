@@ -19,14 +19,14 @@ Tools that aren't installed appear only under [Planned] or [Proposed], and the r
 | Area | State |
 | --- | --- |
 | Frontend stack | React 19, TypeScript (`strict`), TanStack Start, Router and Query, Vite 8, Tailwind, Radix/shadcn UI |
-| Frontend tests **[Exists]** | Vitest 4 with jsdom, React Testing Library and `@testing-library/jest-dom`. 4 files, 26 tests, all passing (`npm test`, 2026-11-08) |
+| Frontend tests **[Exists]** | Vitest 4 with jsdom, React Testing Library and `@testing-library/jest-dom`. 4 files, 26 tests, all passing (`npm test`, 2026-11-09) |
 | Test config **[Exists]** | `frontend/vitest.config.ts` (jsdom, globals, `@` alias, includes `src/**/*.{test,spec}.{ts,tsx}`). `frontend/src/test/setup.ts` stubs `window.scrollTo` and `window.matchMedia` |
 | Type check **[Exists]** | `npx tsc --noEmit` passes. There's no npm script for it |
 | Lint **[Exists, failing]** | `npm run lint` fails with 62 Prettier errors and 7 warnings. T01 (#11) fixes this |
 | Data layer **[Exists]** | All data access goes through `VocabService` (`src/services/types.ts`). The implementation is a browser-storage mock (`src/services/mock.ts`). Scheduling rules are pure functions in `src/services/scheduler.ts` |
-| Backend | FastAPI, SQLAlchemy, SQLite and pytest **[Exists]**: skeleton, models, scheduling and the entries endpoints (#2 to #6, #19). Review and dashboard endpoints are **[Planned]** (T09, T10). `uv` is installed (`~/.local/bin`, see `backend/README.md`) |
+| Backend | FastAPI, SQLAlchemy, SQLite and pytest **[Exists]**: skeleton, models, scheduling and the entries endpoints (#2 to #6, #19). Review and dashboard endpoints are **[Planned]** (T09, T10). `uv` is installed (`~/.local/bin`, see `backend/README.md`). 560 tests, all passing (`uv run pytest`, 2026-11-09) |
 | Contract test | **[Planned]** T11 (#12): `openapi.yaml` checked against FastAPI's generated schema |
-| End-to-end | **[Planned]** T14: Playwright isn't installed |
+| End-to-end | **[Planned]** T14: Playwright isn't installed in the project (no npm or Python package). Chromium binaries in `~/.cache/ms-playwright` come from other Codespace tooling, not from this repo |
 | CI | **[Planned]** T04: there's no `.github/` folder |
 | Coverage tooling | Not installed: there's no `@vitest/coverage-v8` and no `pytest-cov` |
 | Accessibility tooling | Not installed: no axe or similar |
@@ -385,7 +385,7 @@ CI runs on every push and pull request (spec §10). It's continuous integration 
 | `tsc --noEmit` passes | Yes | Now |
 | `npm test` passes | Yes | Now |
 | `npm run build` succeeds | Yes | Now |
-| `uv run pytest` passes | Yes | T03 |
+| `uv run pytest` passes | Yes | Now |
 | Contract test (`openapi.yaml` vs. generated schema) | Yes | T11 |
 | Playwright E2E | Yes, once stable for a week. Report-only before that | T14 |
 | `npm audit --audit-level=high` | No, report only | **[Proposed]** |
@@ -409,7 +409,7 @@ A task's testing is done when all of these are true:
 - [ ] The relevant edge cases from §8.2 are tested, or noted as not applicable.
 - [ ] No business rule from §8.1 that the task touches has lost coverage.
 - [ ] Tests are deterministic: injected clock, isolated data, no sleeps, mocks restored.
-- [ ] The full suites for the parts touched pass locally (`npm test`, and `uv run pytest` once the backend exists), and lint and type checks pass once T01 is done.
+- [ ] The full suites for the parts touched pass locally (`npm test`, `uv run pytest`), and lint and type checks pass once T01 is done.
 - [ ] The issue comment lists the commands run and their results.
 - [ ] This document is updated if the task introduces a new test layer, tool or convention.
 
