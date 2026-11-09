@@ -1076,7 +1076,7 @@ Week boundaries (no `timezone`, so UTC)
 
 - [ ] `weekly_activity` dates are seven consecutive calendar dates, the first a Monday and the last a Sunday, and today's date is one of them
 - [ ] An event at `2026-01-05T00:00:00Z` (Monday, first moment of the week) counts on `2026-01-05`; an event at `2026-01-04T23:59:59Z` (Sunday of the previous week) is not counted anywhere
-- [ ] Events earlier in the week than six days ago are still counted if they are on or after Monday, and an event 1 day ago that falls on the previous Sunday is not: after advancing to Monday `2026-01-12T12:00:00Z`, an event at `2026-01-11T12:00:00Z` (24 hours before) does not count
+- [ ] The week, not elapsed time, decides: after advancing to Monday `2026-01-12T12:00:00Z`, an event at `2026-01-11T12:00:00Z` (only 24 hours earlier, but last Sunday) does not count
 - [ ] An event later on today's date than "now" (added through `db`, for example `2026-01-10T20:00:00Z`) counts on today; an event on a later date of the week (`2026-01-11T09:00:00Z`) does not count, and `2026-01-11` stays at `count: 0`
 - [ ] Today is Sunday: with now `2026-01-11T12:00:00Z`, the dates are `2026-01-05` to `2026-01-11` and today is the last item
 - [ ] Today is Monday: with now `2026-01-12T12:00:00Z`, the dates are `2026-01-12` to `2026-01-18`, today is the first item, and the six later days have `count: 0`
