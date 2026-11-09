@@ -1176,38 +1176,118 @@ A test fails whenever the running API and `openapi.yaml` stop matching.
 
 ### T12: Frontend HTTP client ([#9](https://github.com/tingxuanwu/vocab-kasten/issues/9))
 
-**Priority:** P0. **Depends on:** D5.
+**Priority:** P0. **Depends on:** D5 (decided: CORS). Builds against the merged backend (#5 to #8). Re-groomed 2026-11-09 against the code.
 
 ## Goal
 
-A `VocabService` implementation calls the API in `openapi.yaml`, ready to swap in without changing the UI.
+A new `VocabService` implementation, `createHttpService()` in `frontend/src/services/http.ts`, calls the real backend (`backend/app/api/`, described by `openapi.yaml`) and behaves like the mock from the UI's point of view: same return values, `null` for an unknown entry in `getEntry`, and the same error classes (`ValidationError`, `NotFoundError`). Nothing in the app uses it yet; #10 switches `services/index.ts` over.
+
+**Method to request mapping** (paths are relative to the base URL, which already ends in `/api`; `{id}` is `encodeURIComponent(id)`):
+
+| `VocabService` method | Request | Success | Resolves to |
+| --- | --- | --- | --- |
+| `listEntries(search?)` | `GET /entries`, plus `?search=` only when `search` has a non-whitespace character | 200 | the JSON array |
+| `getEntry(id)` | `GET /entries/{id}` | 200 | the entry. **404 resolves to `null`** |
+| `createEntry(input)` | `POST /entries`, JSON body | 201 | the created entry |
+| `updateEntry(id, input)` | `PUT /entries/{id}`, JSON body | 200 | the updated entry |
+| `deleteEntry(id)` | `DELETE /entries/{id}` | 204, no body | `undefined` |
+| `getReviewQueue()` | `GET /review-queue` | 200 | the JSON array |
+| `submitReview(id, result)` | `POST /entries/{id}/reviews`, body `{"result": result}` | 200 | the rescheduled entry (not the event) |
+| `listReviewEvents(entryId?)` | `GET /review-events`, plus `?entry_id=` only when `entryId` has a non-whitespace character | 200 | the JSON array |
+| `getDashboardStats()` | `GET /dashboard?timezone=<browser's IANA zone>` | 200 | the JSON object |
+
+**Error mapping** (all methods):
+
+| Response | Result |
+| --- | --- |
+| 404 from `getEntry` | resolves `null` |
+| 404 from any other method | rejects with `NotFoundError` |
+| 409 (`submitReview` on an incomplete entry; body `{"detail": "Incomplete entries cannot be reviewed"}`) | rejects with `ValidationError`, as the mock does |
+| 422 (FastAPI's `HTTPValidationError`: `detail` is a list of `{loc, msg, type}`) | rejects with `ValidationError` |
+| Any other non-2xx status (400, 500, 502, …) | rejects with an `Error` that is neither `ValidationError` nor `NotFoundError` |
+| `fetch` itself rejects (backend down, CORS refused, DNS) | rejects with an `Error` that is neither class |
+| A success status whose body isn't the expected JSON (for example `VITE_API_BASE_URL` points at the Vite dev server, which answers `200 text/html`) | rejects; never resolves with `undefined`, a string or an empty list |
+
+Backend facts the client relies on (checked against the code, 2026-11-09): IDs are JSON strings of canonical decimal integers (`"42"`); an ID no entry can have (`"seed-1"`, `"abc"`, `"007"`) gives 404, never 422. Error bodies are `{"detail": "<string>"}` for 404 and 409, and `{"detail": [ … ]}` for 422. Only `PUT` and `POST` take a body. The backend allows only the `Content-Type` request header and the origins in `VOCABKASTEN_CORS_ORIGINS` (default `http://localhost:8080`, the Vite dev server's fixed port). The dashboard's `timezone` must be an exact IANA name (`Europe/Berlin`, also legacy names such as `Asia/Calcutta`), otherwise 422; without it the backend uses `UTC`. Its week is the calendar week, Monday to Sunday, in that zone (#8).
+
+**To confirm with the owner.** Two criteria below follow a recommendation, not a decision:
+
+1. **`listReviewEvents("   ")`.** The backend returns 422 for a blank `entry_id`. Recommended: resolve `[]` without a request, as the mock does, because a filter for "no entry" has no events. The alternative is to drop the filter and return every event. No page calls this method yet.
+2. **Dashboard when the browser's time zone is missing or rejected.** Recommended: if the browser reports no usable zone, send none (the backend uses UTC); if the backend rejects the zone with 422, show the dashboard's existing error rather than silently retrying in UTC. Example: a browser reporting `Etc/Unknown` gets UTC days; a browser reporting a name the backend doesn't know shows "Couldn't load" instead of possibly shifted days.
 
 ## Acceptance criteria
 
-All are checked by Vitest tests with `fetch` stubbed.
+All are checked by Vitest tests in `frontend/src/services/http.test.ts`, with `vi.spyOn(globalThis, "fetch")` returning `Response` objects whose bodies are shaped like `openapi.yaml` (its `VocabularyEntry` and `DashboardStats` examples, for instance). No real backend is needed.
 
-- [ ] Every `VocabService` method calls the method and path in `openapi.yaml`
-- [ ] The base URL comes from `VITE_API_BASE_URL`, defaulting to `http://localhost:8000/api`
-- [ ] A 404 from `getEntry` resolves to `null`
-- [ ] A 404 from other methods rejects with `NotFoundError`
-- [ ] A 409 or 422 rejects with `ValidationError`
-- [ ] A 500 or network failure rejects rather than returning empty data
-- [ ] `deleteEntry` resolves on a 204 without trying to parse a body
-- [ ] An empty search sends no `search` parameter
-- [ ] A search for `Äpfel & Birnen` is URL-encoded correctly
-- [ ] `getDashboardStats` sends the browser's IANA time zone
+Requests
+
+- [ ] Each of the nine methods sends the HTTP method and URL in the table above, and resolves to the parsed response body (for `deleteEntry`, `undefined`)
+- [ ] The base URL is `VITE_API_BASE_URL` when it is set and not blank (tested with `vi.stubEnv`), otherwise `http://localhost:8000/api`. A base URL with a trailing slash (`http://localhost:8000/api/`) gives `http://localhost:8000/api/entries`, not `…/api//entries`. A `baseUrl` passed to `createHttpService` wins over both
+- [ ] An ID is percent-encoded in the path: `getEntry("a/b")` requests `…/entries/a%2Fb`, and `getEntry("Äpfel")` requests `…/entries/%C3%84pfel`. An ID that is empty, `.` or `..` (which the URL parser would turn into another path, such as the list) sends no request: `getEntry` resolves `null`, and the other methods reject with `NotFoundError`
+- [ ] `createEntry` and `updateEntry` send exactly the five editable fields that are present in the input (`term`, `meaning`, `explanation`, `example_sentence`, `example_translation`), as typed: `{ term: "  die Bank ", meaning: "" }` is sent as `{"term":"  die Bank ","meaning":""}`, with no trimming or blank-to-null conversion (the backend does that). `updateEntry` called with a whole loaded entry (`{ ...entry }`, as the edit page does) sends no `id`, `created_at`, `updated_at`, `next_review_at`, `interval_days` or `consecutive_remembered`
+- [ ] `submitReview("42", "remembered")` sends `POST …/entries/42/reviews` with the body `{"result":"remembered"}`
+- [ ] `POST` and `PUT` send `Content-Type: application/json`. `GET` and `DELETE` send no body and no `Content-Type`. No request sends any other custom header, so the backend's CORS rules (only `Content-Type` allowed) are never violated
+
+Search and filter parameters
+
+- [ ] `listEntries()`, `listEntries("")` and `listEntries("   ")` send no `search` parameter
+- [ ] `listEntries("Äpfel & Birnen")` arrives intact: `new URL(requestedUrl).searchParams.get("search")` is exactly `Äpfel & Birnen`, and the URL has no second parameter named `Birnen`. The same holds for `a+b` (stays `a+b`, not `a b`), `100%`, `#1` and `Straße`
+- [ ] A non-blank search is sent as typed, untrimmed (`" Äpfel "` arrives as `" Äpfel "`); the backend trims
+- [ ] `listReviewEvents()` and `listReviewEvents("")` send no `entry_id` parameter (never `entry_id=`, which the backend rejects with 422)
+- [ ] `listReviewEvents("   ")` resolves `[]` without sending a request (to confirm, question 1 above; the mock also returns no events for it)
+- [ ] `listReviewEvents("42")` sends `?entry_id=42`
+
+Dashboard time zone
+
+- [ ] `getDashboardStats()` sends `timezone` set to `Intl.DateTimeFormat().resolvedOptions().timeZone`, read on each call (not once at import), and correctly encoded: `America/Argentina/Buenos_Aires` arrives intact
+- [ ] With a `timeZone` option returning `Europe/Berlin`, the request has `?timezone=Europe/Berlin`
+- [ ] When the detected zone is empty, `undefined` or `Etc/Unknown` (what browsers report when they can't tell), no `timezone` parameter is sent, so the backend uses UTC
+- [ ] A 422 from the dashboard rejects with `ValidationError` and is not retried (to confirm, question 2 above)
+
+Responses and errors
+
+- [ ] `getEntry` resolves `null` on a 404 with `{"detail":"Entry not found"}`, and also on a 404 with an empty or non-JSON body
+- [ ] `updateEntry`, `deleteEntry` and `submitReview` reject with `NotFoundError` on a 404
+- [ ] `submitReview` rejects with `ValidationError` on a 409 with `{"detail":"Incomplete entries cannot be reviewed"}`
+- [ ] `createEntry` and `updateEntry` reject with `ValidationError` on a 422 with a FastAPI body (`{"detail":[{"loc":["body","term"],"msg":"…","type":"string_pattern_mismatch"}]}`)
+- [ ] A 500 with a plain-text body (`Internal Server Error`) rejects for a list method (`listEntries`), for `getEntry`, and for a write (`createEntry`), with an error that is neither `ValidationError` nor `NotFoundError` and isn't a raw JSON `SyntaxError`
+- [ ] A rejected `fetch` (`new TypeError("Failed to fetch")`) rejects `listEntries` and `getDashboardStats`; they never resolve to `[]` or empty stats
+- [ ] `deleteEntry` resolves `undefined` on a 204 with no body, and the test proves the body isn't read (for example the `Response` has a `null` body, or `json` is spied on and not called)
+- [ ] A 200 with `Content-Type: text/html` and an HTML body rejects for `listEntries` and `getEntry`
+- [ ] Error messages are useful in the console: a string `detail` is used as the message (`"Entry not found"`); otherwise the message names the method, path and status (`"GET /entries failed with 500"`). Messages never include the request body
+
+No credentials (`_docs/testing-standards.md` §9)
+
+- [ ] No request has an `Authorization` header, and every request is made with `credentials: "omit"`, so no cookies are sent
+
+Behaviour and checks
+
+- [ ] `createHttpService()` makes no request and doesn't touch `window` when called, so importing it during server-side rendering is safe
+- [ ] Every test file restores its spies (`afterEach(() => vi.restoreAllMocks())`, and `vi.unstubAllEnvs()` where env is stubbed); the test file starts with `// Issue #9: …`
+- [ ] `npm test` and `npx tsc --noEmit` pass in `frontend/`, the existing tests are unchanged, and `npx prettier --check src/services/http.ts src/services/http.test.ts` passes
+- [ ] `services/index.ts` still uses the mock, and the app behaves exactly as before
 
 ## Out of scope
 
-- Selecting this client in the app, moved to T13
-- Showing server error details in the UI, because the current generic messages meet spec §7
+- Selecting this client in `services/index.ts`, running the app against the backend, checking CORS in a browser, and changing the mock's rolling-seven-day `getDashboardStats`: #10 (T13)
+- Documenting `VITE_API_BASE_URL` next to `VOCABKASTEN_CORS_ORIGINS` (including the forwarded URLs needed in Codespaces) in the project README: #14 (T16)
+- Showing server error details in the UI. Not a follow-up: the existing generic messages meet spec §7
+- A Vite dev proxy. Not a follow-up: decision D5 chose CORS
+- Request timeouts, retries and cancellation. Not a follow-up: TanStack Query already retries failed queries, and the app talks to a local backend
+- Validating response bodies at runtime (for example with `zod`). Not a follow-up: #12 (T11) checks the backend against `openapi.yaml`
+- Making the backend's `timezone` check stricter (`localtime`, `Factory`): F9
 
 ## Constraints
 
-- Stay inside `frontend/src/services/`
-- Do not change the `VocabService` interface or UI components
-- Use `fetch`; do not add an HTTP library
+- New files only: `frontend/src/services/http.ts` (exporting `createHttpService(options?: { baseUrl?: string; timeZone?: () => string | undefined })`, which returns a `VocabService`) and `frontend/src/services/http.test.ts`. A private `.d.ts` for `import.meta.env` typing may go in `frontend/src/services/` if needed; otherwise use `import.meta.env["VITE_API_BASE_URL"]` (`noPropertyAccessFromIndexSignature` is on)
+- The only change to an existing file allowed: the stale comment on `DashboardStats.weekly_activity` in `types.ts` ("Last 7 days, oldest first") may become "Current calendar week, Monday to Sunday, in the browser's time zone". Do not change the `VocabService` interface, the error classes, `index.ts`, `mock.ts`, `scheduler.ts`, UI components, `vite.config.ts` or `package.json`
+- Use the global `fetch`, called as `fetch(url: string, init)` so tests can read the URL. Build query strings with `URLSearchParams` and path IDs with `encodeURIComponent`. No new dependency (`_docs/testing-standards.md` §0), no MSW (§7)
+- Read the base URL when `createHttpService` is called, and the time zone on each `getDashboardStats` call
+- Map errors with the existing `ValidationError` and `NotFoundError` from `types.ts`. Other failures may use a new error class exported from `http.ts` (for example `HttpError` with a `status`), but not one added to `types.ts`
+- Don't read error bodies as JSON without checking: an error body may be empty, plain text or HTML
+- Keep scheduling and completeness rules out of the client: it doesn't check whether a term is blank or an entry is complete before sending; the backend decides (spec §15)
 - `LOVABLE_API_KEY` and other secrets do not belong in this client
+- Follow `_docs/testing-standards.md` §5 (naming), §7 (the HTTP-client row, restore mocks), §8.3 (assert the specific error class) and §9. Use German test data (`die Straße`, `Äpfel`, `Feierabend machen`)
 
 ### T13: Switch the frontend to the real backend ([#10](https://github.com/tingxuanwu/vocab-kasten/issues/10))
 
