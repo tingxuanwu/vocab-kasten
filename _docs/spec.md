@@ -248,8 +248,8 @@ events rather than maintained as independent counters.
 
 ## 7. UX and visual direction
 
-The Lovable-generated frontend is the starting implementation and visual
-reference.
+The existing frontend (originally generated with Lovable) is the starting
+implementation and visual reference.
 
 -   Preserve the approved visual design when integrating backend
     functionality.
@@ -417,9 +417,9 @@ Integration principles:
 
 -   React.
 -   TypeScript.
--   Vite, if that is what the generated Lovable project already uses.
--   Existing Lovable-generated styling and component system. Inspect the
-    project before changing it.
+-   Vite, as the existing frontend already uses.
+-   The existing styling and component system. Read the code in the area
+    being changed before changing it.
 
 ### Backend
 
@@ -463,9 +463,9 @@ graph databases.
 
 ## 11. Suggested repository structure
 
-This is a guide, not a mandate. First inspect the actual
-Lovable-generated repository. Preserve its existing structure and
-conventions; do not reorganize it merely to match this example.
+This is a guide, not a mandate. The actual repository's structure and
+conventions take precedence; do not reorganize it merely to match this
+example.
 
 ``` text
 vocabkasten/
@@ -602,9 +602,12 @@ These principles are part of the product/technical direction. Detailed
 agent roles, prompts, workflow, and task assignments should live in
 separate agent-instruction documents and GitHub issues.
 
--   Inspect the existing Lovable-generated project before making
-    changes. Identify its framework, package manager, routing, styling
-    system, and component conventions.
+-   Before changing an area, read its current code and tests, plus the
+    spec sections, `openapi.yaml` and `_docs/testing-guidelines.md` that
+    apply. The existing code shows what exists and how it is built;
+    where it disagrees with a document, note the mismatch rather than
+    silently following either. A full repository assessment is not
+    repeated per task; the one in `_docs/tasks.md` §1 is the baseline.
 -   Preserve the approved UI and existing working components. Do not
     rebuild the frontend from scratch without a concrete technical
     reason.
