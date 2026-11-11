@@ -1,5 +1,5 @@
 // HTTP implementation of VocabService against the real backend (openapi.yaml).
-// Not used by the app yet: services/index.ts still selects the mock (#10).
+// Selected by services/index.ts; component tests replace it with an in-memory double.
 import {
   NotFoundError,
   ValidationError,
@@ -111,7 +111,7 @@ export function createHttpService(options: HttpServiceOptions = {}): VocabServic
     // "/" is legal in a query string; keep it readable (`timezone=Europe/Berlin`).
     const query = spec.query?.toString().replace(/%2F/gi, "/");
     const url = `${baseUrl}${spec.path}${query ? `?${query}` : ""}`;
-    const init: RequestInit = { method: spec.method, credentials: "omit" };
+    const init: RequestInit = { method: spec.method, credentials: "same-origin" };
     if (spec.body !== undefined) {
       init.headers = { "Content-Type": "application/json" };
       init.body = JSON.stringify(spec.body);

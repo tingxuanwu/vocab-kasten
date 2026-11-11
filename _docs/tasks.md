@@ -11,10 +11,10 @@ Update this table when an issue changes what exists. It replaces the status tabl
 
 | Area | State |
 | --- | --- |
-| Frontend | React 19, TypeScript (`strict`), TanStack Start, Router and Query, Vite 8, Tailwind, Radix/shadcn UI. The UI is largely complete. All data access goes through `VocabService` (`src/services/types.ts`), still implemented by the browser-storage mock (`src/services/mock.ts`) until #9 and #10. Finished review cards no longer come back (#1) |
+| Frontend | React 19, TypeScript (`strict`), TanStack Start, Router and Query, Vite 8, Tailwind, Radix/shadcn UI. The UI is largely complete. All data access goes through `VocabService` (`src/services/types.ts`). The app runs on the backend: `src/services/index.ts` selects the HTTP client (`src/services/http.ts`, #9), with nothing in `localStorage` (#10). `src/services/mock.ts` is an in-memory test double for component tests, and `scheduler.ts` is gone; scheduling lives in the backend (#10). Finished review cards no longer come back (#1) |
 | Frontend tooling | Vitest tests pass. `npx tsc --noEmit` passes. `npm run lint` fails on Prettier errors until T01 (#11). Both `bun.lock` and `package-lock.json` exist (T01) |
 | Backend | FastAPI, SQLAlchemy, SQLite, pytest, managed with `uv`. Done: skeleton (#2), models and schemas (#3), scheduling (#4), database URL (#19), entries create/get/list/search (#5), update/delete (#6), interval constraints (#21), review queue, submission and events (#7), dashboard (#8). All MVP endpoints in `openapi.yaml` exist |
-| Integration | Not started: HTTP client (#9), then switching the frontend to the backend (#10) |
+| Integration | HTTP client `createHttpService` and the Vite dev proxy for `/api` to port 8000 done (#9). The app runs on the backend: every page reads and writes through the HTTP client, queries retry once for temporary failures, and pages show their errors when the backend is down (#10) |
 | Contract test | Not started (#12) |
 | End-to-end tests | Not started (T14, deferred). Playwright isn't installed |
 | CI | Not started (T04, deferred). No `.github/` folder |
@@ -126,6 +126,8 @@ Tasks are listed in implementation order. Issues were filed by priority, P0 firs
 | T16 | [#14](https://github.com/tingxuanwu/vocab-kasten/issues/14) | Project README | P1 | Docs | T13 |
 | T17 | [#15](https://github.com/tingxuanwu/vocab-kasten/issues/15) | Keep search results stable while typing | P2 | Frontend | T13 |
 | T20 | [#23](https://github.com/tingxuanwu/vocab-kasten/issues/23) | Search finds umlauts and ß from ae, oe, ue and ss | P2 | Backend | T07 |
+| T21 | No issue yet | Review empty state explains that new words are due the next day | P2 | Frontend | T13 |
+| T22 | No issue yet | Dashboard wording: words reviewed vs. reviews per day | P2 | Frontend | T13 |
 
 **Order, not dependency:** T18 comes after T06 and before T07. It only needs T05, but it changes `app/config.py`, `app/database.py` and `tests/conftest.py`, which T07 to T10 build on, so it goes in before the endpoints. T18 was filed after the others, so its ID is out of order in this table. T19 comes after T18 and before T09: it only needs T05, but T09 is the first task that writes review events and intervals above 1 (T07 and T08 only write 1 or null, through the scheduling service), so the contract, schemas and database should reject invalid intervals by then. Its ID is out of order for the same reason. T20 only needs T07 and can go in any time after it. It was filed later as a follow-up from #5, so it is listed last.
 
@@ -147,6 +149,8 @@ Tasks are listed in implementation order. Issues were filed by priority, P0 firs
 | F10 | Protect the app before any shared or public deployment: an access gate at the hosting layer, or real accounts | No authentication in the MVP (spec §4). Only needed if someone else could reach the app |
 | F11 | Personal production setup with Docker Compose, separate from development: built frontend behind a reverse proxy that forwards `/api` (like the dev proxy), backend without reload, and its own database in a volume, configured by environment variables; development keeps its own database | Owner wants to run it as a personal app and practise dev vs. prod. Needs F1 first (the Lovable build config targets Cloudflare by default) and F2 first (so updates keep the data). After #10 |
 | F12 | User accounts: register, log in and log out with session cookies (`HttpOnly`, same origin through the proxy), passwords hashed with a vetted library (e.g. argon2), every entry owned by a user, and each user sees only their own data. Not included at first: password reset by email, third-party login, email verification | Owner decision 2026-11-09: post-MVP feature, also as practice. Not in the MVP (spec §4), so add an Accounts section to the spec first. Needs #10 and F2 first (a new `users` table and `user_id` on entries, keeping existing words by assigning them to the first account); can come before or after F11: a local production setup on your own machine doesn't need login, only a shared or public one does (F10). Tests per `_docs/testing-standards.md` §9 (401 without login, 404 for another user's entries). Covers the "real accounts" option of F10 |
+| F13 | Warn when an entry was changed in another window or tab since it was loaded, instead of the last save silently winning | Proposed during #10's grooming, 2026-11-09; owner agreed it is a follow-up. Today the last save wins (#10). Needs a way to detect the change, such as comparing `updated_at` on save |
+| F14 | Stop the console 404 after deleting an entry: remove the entry's detail query (`removeQueries` on `queryKeys.entry(id)`) before navigating away, plus a test that the detail endpoint isn't called again after a delete | Found in the owner's manual test of #10, 2026-11-11. After a delete the open detail page refetches the deleted entry and the browser console logs `GET /api/entries/{id} 404`. Harmless: no toast, no visible error, and the 404 is the correct answer. Owner decided to leave it for now; re-check after the MVP |
 
 Spec §4 lists the features excluded from the MVP, such as AI features and accounts. They are not repeated here.
 
@@ -1262,7 +1266,7 @@ Responses and errors
 
 No credentials (`_docs/testing-standards.md` §9)
 
-- [ ] No request has an `Authorization` header, and every request is made with `credentials: "omit"`, so no cookies are sent
+- [ ] No request has an `Authorization` header, and every request is made with `credentials: "same-origin"`, so cookies go only to the page's own origin (a private Codespaces port needs its login cookie on `/api`) and never to another origin
 
 Dev proxy (`frontend/vite.config.ts`)
 
@@ -1308,52 +1312,159 @@ Behaviour and checks
 
 ### T13: Switch the frontend to the real backend ([#10](https://github.com/tingxuanwu/vocab-kasten/issues/10))
 
-**Priority:** P0. **Depends on:** T08, T09, T10, T12, D4.
+**Priority:** P0. **Depends on:** T08, T09, T10, T12, D4. Re-groomed 2026-11-09 against the code after #9.
 
 ## Goal
 
-The app stores and reads all data through the backend, with no visible design changes.
+Every page reads and writes its data through the real backend, using the HTTP client from #9 (`createHttpService()` in `frontend/src/services/http.ts`), selected in `frontend/src/services/index.ts`. Data survives a refresh, a backend restart and a second browser; nothing is kept in `localStorage`. The approved design stays as it is, apart from the changes listed here: the dashboard shows the calendar week Monday to Sunday (#8), with days after today as empty "upcoming" slots, and pages show a visible error instead of hanging or crashing when the backend is unreachable or an entry was changed in another browser.
+
+**What exists now (checked 2026-11-09 on `feat/10-frontend-on-real-backend`, from main after #9):**
+
+- `services/index.ts` still exports `services = createMockService({ storageKey: "vocabkasten.mock.v1", seed: true, latencyMs: 150 })`, so the app runs on seed data in `localStorage`.
+- `http.ts` implements all nine `VocabService` methods, maps 404/409/422 to `NotFoundError`/`ValidationError`, and throws its own `HttpError` (`status` is the HTTP status, or `null` when no response arrived) for everything else. It sends the browser's IANA time zone to the dashboard. `vite.config.ts` proxies `/api` to `http://localhost:8000`; the default base URL is the relative `/api`.
+- All four data routes (`index.tsx`, `vocabulary.index.tsx`, `vocabulary.$id.tsx`, `review.tsx`) have `ssr: false`, a `Loading` state and an `ErrorNote` for failed queries, and toasts for failed mutations.
+- `scheduler.ts` (the frontend copy of the scheduling rules) is used by `mock.ts`, and by the two routes only for `isComplete` (the "No meaning yet" badge and the "Review again" practice cards).
+- Tests: `src/services/services.test.ts` tests the scheduler and the mock; `src/test/review-queue.test.tsx` and `src/test/vocabulary-flows.test.tsx` spy on `services.*` with a `createMockService` (testing standards §7); `src/services/http.test.ts` spies on `fetch`. There is no dashboard component test.
+- The dashboard chart still has `aria-label="Review activity over the last seven days"`, shows every day with a count of 0 the same way (a small grey stub), and the mock's `getDashboardStats` still uses a rolling seven days. Spec §6.7 still says "the last seven days" although #8 settled on the calendar week.
+- The app's `QueryClient` (`src/router.tsx`) uses TanStack's defaults: a failed query is retried 3 times with back-off, so with the backend down each page shows "Loading…" for about 7 seconds before its error.
+- The edit page copies the loaded entry into the form on every new `q.data`, so a background refetch (for example on window focus) after the entry changed in another browser replaces what the learner is typing.
 
 ## Acceptance criteria
 
-With the frontend and backend both running:
+**Switching to the backend**
 
-- [ ] The first run against a new database shows the empty states, with no seed words
-- [ ] A captured word still appears after a browser refresh
-- [ ] A captured word still appears after restarting the backend
-- [ ] A word appears in a second browser, showing the data is no longer in `localStorage`
-- [ ] Editing, adding a meaning, deleting, and searching all work from the UI
-- [ ] A due card can be revealed and answered, and its next review date updates
-- [ ] The dashboard's numbers and chart match the actions taken
-- [ ] With the backend stopped, each page shows its existing error message rather than crashing
-- [ ] All existing Vitest tests pass
+- [ ] `frontend/src/services/index.ts` exports `services = createHttpService()`. No app code (anything under `frontend/src/` that isn't a test) imports `mock.ts`: `grep -rn "mock" frontend/src --include=*.ts --include=*.tsx` finds only test files and `mock.ts` itself
+- [ ] There is no fallback to the mock and no switch to turn it back on: if the backend can't be reached, the page shows its error (see below), never seed or browser data
+- [ ] The app neither reads nor writes `localStorage` for vocabulary data: `grep -rn "localStorage" frontend/src` finds nothing outside tests. Old data under the key `vocabkasten.mock.v1` in a browser is left untouched (F3 may import it later)
+- [ ] A Vitest test proves the switch without a backend: with `fetch` spied on, `services.listEntries()` from `@/services` requests `/api/entries`
 
-Text length limits (the same limits as #3: `term` 100, `meaning` 250, `explanation` 1000, `example_sentence` 250, `example_translation` 250 characters)
+**With frontend and backend both running (manual and QA checks, see "How to check" below)**
 
-The frontend enforces them with a **visible inline error before submit, not the HTML `maxLength` attribute**. `maxLength` silently cuts off pasted text, and spec §6.1 says the learner's text must not be rewritten.
+- [ ] The first run against a new database shows the empty states, with no seed words: Dashboard 0 and 0 with an empty week, Vocabulary "Your collection is empty. Capture your first word above.", Review "Nothing to review right now"
+- [ ] A captured word still appears after a browser refresh, and after restarting the backend
+- [ ] A word captured in one browser appears in a second browser (or a private window) after a refresh, showing the data is no longer in `localStorage`
+- [ ] Editing, adding a meaning, deleting (with its confirmation), and searching (including `Äpfel` found by `äpfel`, and `die Straße`) all work from the UI
+- [ ] A due card can be revealed and answered with Again and with Remembered, and its next review date updates (`GET /api/entries/{id}` shows the new `next_review_at`); after the last card the "Nice work! You reviewed N words." screen appears, and "Review again" starts a practice round with every complete word
+- [ ] The dashboard's numbers and chart match the actions taken: a word reviewed twice today adds 1 to "Reviewed this week" and 2 to today's bar
+- [ ] An old link such as `/vocabulary/seed-1` (a mock ID) shows "This entry doesn't exist." with "Back to vocabulary", not an error or a crash. So does `/vocabulary/999999`
+
+**Errors and stale data**
+
+- [ ] With the backend stopped, each page shows its existing error message rather than crashing or loading forever: Dashboard "Couldn't load your progress. Please try again.", Vocabulary "Couldn't load your vocabulary.", an entry "Couldn't load this entry.", Review "Couldn't load your review cards.". The message appears within about 3 seconds (see the retry decision), and the page loads normally once the backend is back and the page is reloaded
+- [ ] With the backend stopped, saving a captured word, saving an edit, deleting, and answering a card each show their existing error toast, keep the typed text or the current card, and stay on the same page
+- [ ] Queries are retried at most once, and only for failures that may be temporary: an `HttpError` with `status` `null` or 500 and above. A `ValidationError`, a `NotFoundError` or an `HttpError` with a 4xx status is not retried. The retry rule is one exported function, used by the app's `QueryClient` in `src/router.tsx` and covered by a unit test. Mutations keep TanStack's default (no retry)
+- [ ] Deleting an entry that was already deleted elsewhere (the backend answers 404, `NotFoundError`) shows "This entry was already deleted." and returns to `/vocabulary`, instead of an error that repeats on every click
+- [ ] Saving an edit to an entry that was deleted elsewhere (`NotFoundError`) shows the error "This entry no longer exists.", keeps the typed text in the form, and stays on the page
+- [ ] Answering a card whose entry was deleted elsewhere (`NotFoundError`), or lost its meaning elsewhere (the 409, `ValidationError`), shows "This word was changed elsewhere, so it was skipped." and moves to the next card (or the end screen). The skipped card isn't counted in "You reviewed N words". Any other failure keeps today's behaviour: "Couldn't record that review. Please try again." and the same card stays
+- [ ] The edit form is filled from the entry once, when it first loads. A refetch in the background (window focus, or another browser changing the entry) doesn't overwrite what the learner has typed. Saving sends the form as it is; the last save wins
+- [ ] Pressing Save twice, or Enter twice, quickly in the quick-capture field creates one entry: the submit handler ignores a submit while a save is in flight. Clicking Again or Remembered twice quickly records one review (the buttons are already disabled while pending; a test proves it)
+- [ ] There are no uncaught errors in the browser console in any of the cases above
+
+**Dashboard: calendar week**
+
+- [ ] The chart shows seven columns, Monday to Sunday, in the order the backend returns them, with their weekday labels (Mon … Sun)
+- [ ] Days after today (the browser's local date) are shown as upcoming slots: no count, no bar and no grey stub, and the weekday label in a lighter tone. Days up to and including today look as they do now: a bar with its count, or the small grey stub for 0
+- [ ] On a Monday, Tuesday to Sunday are upcoming. On a Sunday, no day is upcoming
+- [ ] The chart's `aria-label` is "Review activity this week"
+- [ ] A new component test, `src/test/dashboard.test.tsx`, covers: Wednesday (Mon to Wed shown, Thu to Sun upcoming), Monday and Sunday, the aria-label, and the error state when `getDashboardStats` rejects with `new HttpError("…", null)`. It fixes "today" with `vi.useFakeTimers({ toFake: ["Date"] })` and `vi.setSystemTime(...)` and restores real timers afterwards, and serves fixed `DashboardStats` through `vi.spyOn(services, "getDashboardStats")`
+- [ ] The mock's `getDashboardStats` uses the same calendar week as the backend (`openapi.yaml` `getDashboardStats`): Monday to Sunday in local time, only reviews from Monday to today count, days after today are 0, each word counts once in `reviewed_this_week`. Its tests in `services.test.ts` cover a review last Sunday not counting on Monday and days after today being 0
+
+**Text length limits**
+
+The same limits as #3: `term` 100, `meaning` 250, `explanation` 1000, `example_sentence` 250, `example_translation` 250 characters. The frontend enforces them with a **visible inline error before submit, not the HTML `maxLength` attribute**. `maxLength` silently cuts off pasted text, and spec §6.1 says the learner's text must not be rewritten.
 
 - [ ] Typing or pasting text longer than a field's limit into the quick-capture field or any edit-form field keeps all of the text in the field. Nothing is cut off
 - [ ] Submitting with an over-limit field shows an inline error under that field, in the same style as the existing "can't be empty" error, naming the limit, for example "Keep this under 100 characters". No request is sent to the backend, and the typed text stays in the form
 - [ ] A value of exactly the limit submits and saves. Once the text is shortened to the limit, the error goes away on the next submit
 - [ ] Several over-limit fields in the edit form each show their own error
 - [ ] The frontend counts the same way as the backend: Unicode code points of the raw value, before trimming. A term of 100 `😀` is accepted, even though JavaScript's `"😀".length` is 2, and `" "` followed by 100 letters is rejected. A whitespace-only optional field over its limit is rejected, as in #3
-- [ ] If the backend still returns a 422 for a save, for example because the limits drift apart, the page shows a visible error message, keeps the typed text, and stays on the same page: the edit form doesn't navigate to `/vocabulary`, and the capture field isn't cleared. There's no uncaught error in the browser console. A Vitest component test covers this for both the capture field and the edit form, with the service rejecting with `ValidationError` (`mockRejectedValueOnce`, see `_docs/testing-standards.md` §7)
+- [ ] If the backend still returns a 422 for a save, for example because the limits drift apart, the page shows a visible error message, keeps the typed text, and stays on the same page: the edit form doesn't navigate to `/vocabulary`, and the capture field isn't cleared. A Vitest component test covers this for both the capture field and the edit form, with the service rejecting with `ValidationError` (`mockRejectedValueOnce`, see `_docs/testing-standards.md` §7)
 - [ ] Vitest tests cover the inline limit errors for the capture field and the edit form, including the exact-limit, one-over and emoji cases
+
+**Mock, scheduler and tests**
+
+- [ ] `mock.ts` stays as the in-memory test double for component tests and is no longer used by the app. Its `storageKey` (`localStorage`) and `latencyMs` options and code are removed; `now` and `seed` stay. Its header comment says it is a test double
+- [ ] `scheduler.ts` is deleted. The scheduling helpers the mock needs move into `mock.ts` as private (not exported) code. `isBlank` and `isComplete`, which the UI uses for display only, move to `types.ts`, with a comment that the backend decides review eligibility
+- [ ] The `describe("scheduler")` unit tests in `services.test.ts` are removed; the rules are tested in `backend/tests/test_scheduling.py` (#4). The mock-service tests stay as tests of the test double
+- [ ] No test makes a real network request: `src/test/setup.ts` replaces `globalThis.fetch` with a function that rejects with a clear message ("Unexpected network request in a test: <url>"). It is a plain assignment, not a `vi.spyOn`, so `vi.restoreAllMocks()` doesn't undo it. `http.test.ts` keeps working with its own spies
+- [ ] Component tests cover each page's error state with the service rejecting with `new HttpError("…", null)` (dashboard, vocabulary list, entry page, review), and the stale-data and double-submit cases above
+- [ ] All existing Vitest tests pass, changed only where this issue requires (the removed scheduler tests, the mock's dashboard week). `npm test` and `npx tsc --noEmit` pass in `frontend/`, and `npx prettier --check` passes on every changed or new file
+
+**Documents**
+
+- [ ] Spec §6.7: "review activity over the last seven days" becomes "review activity in the current calendar week, Monday to Sunday" (the decision from #8)
+- [ ] `frontend/AGENTS.md` architecture notes (the three lines about `mock.ts`, `scheduler.ts` and `ssr: false`) say that `services/index.ts` uses the HTTP client, that scheduling lives in the backend and `mock.ts` is a test double, and that data routes use `ssr: false` because the client calls the relative `/api` in the browser. The rest of the file is #13
+- [ ] `_docs/testing-standards.md`: §2 (no frontend scheduler), §3 and §6 (the mock is a test double without `storageKey`), §7 (the `fetch` guard in `setup.ts`) and the §8.1 "Covered by" column (frontend scheduler tests removed; new dashboard, error and stale-data component tests named) match the code
+- [ ] `_docs/tasks.md` §1 "Current state": Frontend and Integration rows say the app runs on the backend
+
+**How to check**
+
+**QA, without a browser.** Run both servers on a throwaway database:
+
+```bash
+# terminal 1, from backend/
+VOCABKASTEN_DATABASE_URL=sqlite:////tmp/vocabkasten-t13.db uv run uvicorn app.main:app --port 8000
+# terminal 2, from frontend/
+npm run dev
+```
+
+Then, all through the dev server's proxy on port 8080, record commands and responses in the issue comment:
+
+- `curl -s http://localhost:8080/src/services/index.ts` shows the module the browser gets, importing and calling `createHttpService`, not `createMockService`
+- Capture, list, search, edit, review and dashboard through `http://localhost:8080/api/...` (`POST /entries`, `GET /entries?search=äpfel`, `PUT /entries/{id}`, `POST /entries/{id}/reviews`, `GET /dashboard?timezone=Europe/Berlin`), then restart the backend and show the entries are still there
+- To make a card due without waiting a day: `sqlite3 /tmp/vocabkasten-t13.db "UPDATE vocabulary_entries SET next_review_at = '2026-01-01 00:00:00.000000' WHERE id = 1"`, then `GET /review-queue` returns it
+- With the backend stopped, `curl -si http://localhost:8080/api/entries` returns a 5xx, which the client turns into `HttpError` (covered by `http.test.ts`)
+- The UI behaviour itself is checked by the component tests above. QA states which criteria in "With frontend and backend both running" were checked with `curl` and which are left for the owner's browser test
+
+**Owner's manual test checklist** (in a browser, right after this issue; same two terminals, open the forwarded port 8080):
+
+1. New database: Dashboard shows 0 and 0 and an empty week, with the days after today faded and no bars; Vocabulary and Review show their empty states
+2. Capture `die Straße`, `Äpfel` and `Feierabend machen`. Each shows "Saved …" and appears in the list. Paste a 101-character word: the inline limit error appears and nothing is cut off
+3. Refresh the page: the words are still there. Stop and restart the backend, refresh: still there
+4. Open the app in a private window: the same words appear
+5. Open `Äpfel`, add the meaning "apples" and an example, save: back on the list, the "No meaning yet" badge is gone. Search `äpfel` and `apples`: it is found
+6. Make it due (the `sqlite3` command above with its ID), open Review: the card appears. Reveal, answer Remembered: "Nice work! You reviewed 1 word." Press "Review again": a practice round with every complete word
+7. Dashboard: "Reviewed this week" is 1, today's bar shows the reviews, later days are faded
+8. Delete `Feierabend machen` (confirm): it is gone from the list and stays gone after a refresh
+9. Two windows: open the same entry in both, delete it in one, then press Delete in the other: "This entry was already deleted." and back to the list
+10. Stop the backend and visit each page: each shows its error message within a few seconds, no blank page. Try to capture a word: an error toast, and the text stays in the field. Start the backend and reload: everything works again
+11. Keyboard only: capture a word with Enter, reveal and answer a card with Tab and Enter
+
+## Owner decisions, 2026-11-09
+
+The owner reviewed and accepted these.
+
+
+1. **No mock fallback.** The app always uses the backend. If it is down, pages show their error, never seed data or a silent switch back to browser storage (fail-closed). Example: with uvicorn stopped, the Vocabulary page says "Couldn't load your vocabulary." instead of showing the five seed words
+2. **`mock.ts` stays, as a test double only.** Component tests keep using `createMockService` through `vi.spyOn(services, …)` (testing standards §7), which keeps them fast and deterministic. Its `localStorage` and latency options go, since nothing in the app uses them. Old browser data is left in place, unused (F3)
+3. **`scheduler.ts` is deleted.** The app no longer contains scheduling rules (spec §6.6, §15; testing standards §2). The mock keeps a private copy so that, in tests, an answered card leaves the queue the way it does on the backend. `isComplete` stays in the UI for display only, in `types.ts`
+4. **Upcoming days on the dashboard.** Days after today show only a faded weekday label, no bar, no number and no grey stub, so "not yet" looks different from "no reviews". Example: on Monday 9 November, Monday shows its bar or stub and Tuesday to Sunday are faded. "Today" is the browser's local date, the same zone the dashboard request sends
+5. **One retry, and only for temporary failures.** With the backend down, the error appears after about 2 seconds instead of about 7. A 404 or 422 is never retried, because asking again gives the same answer
+6. **Changes made in another browser.** Deleting an already deleted entry counts as done ("This entry was already deleted.", back to the list) instead of an error that can never succeed. Saving to a deleted entry shows "This entry no longer exists." and keeps the text so it can be copied. A review card that was deleted or lost its meaning elsewhere is skipped with a message, so the session can't get stuck on it
+7. **The edit form isn't refilled in the background.** Once loaded, what the learner types isn't replaced by a refetch; the last save wins. Example: editing `Äpfel` in one window while another window changes it, then switching back, keeps the typing. Detecting such conflicts is follow-up F13
+8. **Spec §6.7 wording.** "The last seven days" becomes the calendar week, matching #8's decision; no behaviour change beyond #8
 
 ## Out of scope
 
-- Importing browser data, moved to F3
-- Automated browser tests, moved to T14
+- Importing browser data, moved to F3 ([follow-ups](https://github.com/tingxuanwu/vocab-kasten/blob/main/_docs/tasks.md#follow-ups-not-mvp))
+- Automated browser tests, moved to T14 (Playwright, deferred, see the [backlog](https://github.com/tingxuanwu/vocab-kasten/blob/main/_docs/tasks.md#3-prioritized-backlog))
+- The "Loading…" flash on every search keystroke, now longer with real latency: #15 (T17)
+- Remaining Lovable text in `frontend/AGENTS.md` and elsewhere: #13 (T15). How to run both servers in the README: #14 (T16)
+- A text alternative for the chart that reads out each day's count: not needed for the MVP (owner, 2026-11-09). The chart keeps its `aria-label`
+- Warning when an entry was changed in another window since it was loaded: F13
+- Progress on return, resuming a practice round, session size: F5, F6, F8
+- A production build or a proxy for `vite preview`: F11
+- A different message for "server unreachable" than for other errors. Not a follow-up: the existing generic messages meet spec §7 (decided in #9)
 
 ## Constraints
 
-- The swap belongs in `frontend/src/services/index.ts`, as `AGENTS.md` architecture notes require
-- Keep `mock.ts` and `scheduler.ts` for frontend tests; UI code may keep using `isComplete` for display only
-- Keep `ssr: false` on data routes
-- Preserve the approved UI (spec §7, §15)
-- Define the five limits once in `frontend/src/services/` (for example next to `EntryInput` in `types.ts`) and use them in both forms. They must match `maxLength` in `openapi.yaml`'s `EntryInput`
-- Count characters with code points (`[...value].length` or `Array.from(value).length`), not `value.length`
-- The length errors appear only when a limit is exceeded and reuse the existing error styling, so the approved UI doesn't change otherwise. A character counter isn't required
+- Change only `frontend/src/` (`services/index.ts`, `mock.ts`, `types.ts`, deleting `scheduler.ts`, the four route files, `router.tsx`, `src/test/setup.ts` and tests), `frontend/AGENTS.md` (the three lines above), `_docs/spec.md` §6.7, `_docs/testing-standards.md` and `_docs/tasks.md` §1. No changes to `http.ts`'s behaviour, `openapi.yaml`, `vite.config.ts` or `backend/`
+- The swap happens in `services/index.ts` only; routes keep importing `services` and `queryKeys` from `@/services`
+- Keep `ssr: false` on all data routes: the relative `/api` only works in the browser
+- Preserve the approved UI (spec §7, §15). New text and states reuse the existing styles (`ErrorNote`, `text-destructive`, `toast.error`/`toast.success`/`toast.info`); no new components, libraries or dependencies
+- Use the error classes as they are: `ValidationError` and `NotFoundError` from `types.ts`, `HttpError` from `http.ts`. Decide on the class (and `HttpError.status`), never on message text
+- Define the five length limits once in `frontend/src/services/types.ts` next to `EntryInput` and use them in both forms. They must match `maxLength` in `openapi.yaml`'s `EntryInput`. Count with code points (`[...value].length` or `Array.from(value).length`), not `value.length`. The length errors appear only when a limit is exceeded; no character counter
+- Tests follow `_docs/testing-standards.md` §5 to §8: German test data, `findBy*`/`waitFor`, assert the specific error class, restore mocks and timers, the comment `// Issue #10: …` at the top of new test files
 
 ### T14: Playwright end-to-end tests (deferred, no issue yet)
 
@@ -1560,6 +1671,78 @@ Supersession, tests and docs
 - Tests follow `_docs/testing-standards.md`: real temporary SQLite database through the `client`, `clock` and `make_entry` fixtures, assert status code and body, behaviour-describing names, German test data
 - Don't add dependencies
 
+### T21: Review empty state explains that new words are due the next day (no issue yet)
+
+**Priority:** P2. **Depends on:** T13 (done). Owner decision 2026-11-11 (option A, wording only), after manual testing.
+
+## Goal
+
+When the learner opens Review with nothing due, the page says why (new words are scheduled for the next day) and points to "Review again" for practising now. No scheduling, spec or backend change.
+
+## Acceptance criteria
+
+Observed: after adding a word with a meaning, Review says "Nothing to review right now" and the word only appears after pressing "Review again". That is correct per spec §5.2 and §6.1: the first review is due one day after the meaning is saved (the backend sets `next_review_at = created_at + 24h`). "Review again" is the practice round (F6) listing all complete entries.
+
+- [ ] With nothing due (the `done === 0` case), the heading still reads "Nothing to review right now"
+- [ ] Below it, the text says that new words are scheduled for the next day and that the learner can practise them now with "Review again". Suggested copy: "New words are scheduled for the next day. You can practise them now with Review again." The engineer may adjust the phrasing, but both ideas must be there and the button label stays exactly "Review again"
+- [ ] The old text "Words with a meaning will show up here when they're due." is gone
+- [ ] After finishing a session (the `done > 0` "Nice work!" screen), the "You reviewed N words." line stays and a second sentence says the same thing (new words are scheduled for the next day; "Review again" practises now), so the finished screen does not leave the learner guessing
+- [ ] Singular and plural of "You reviewed 1 word." / "N words." are unchanged
+- [ ] The buttons "Go to vocabulary" and "Review again" behave as before: "Review again" still loads the practice round of all complete entries, and shows "Loading…" while pending
+- [ ] With no entries at all, the same empty text is shown and nothing breaks (no error, "Review again" still works and leads back to the same screen)
+- [ ] Tests: a component test in `src/test/review-queue.test.tsx` (or `vocabulary-flows.test.tsx`) pins the new text in the empty case and in the finished case, so a later change to the wording must change a test on purpose. The owner asked for this test case so the behaviour can be re-checked later
+- [ ] The existing tests that find "Nothing to review right now" (`review-queue.test.tsx` lines 61, 71, 108) and "Nice work!" still pass unchanged; `npx vitest run` and `npx tsc --noEmit` pass
+
+## Out of scope
+
+- Changing when a word is first due, or any scheduling, spec §5.2/§6.1 or backend change. The next-day rule stays
+- Showing review progress when returning to Review: F5
+- Resuming or changing the "Review again" practice round: F6
+- The 20-card session limit and its end card: F8
+- Showing when the next word is due. Not requested; no follow-up filed
+
+## Constraints
+
+- Stay inside `frontend/src/routes/review.tsx` and the frontend tests in `frontend/src/test/`
+- Text only: no new components, queries, props or service calls
+- Keep the existing look (same classes, same layout); no emojis
+- Tests follow `_docs/testing-standards.md`; assert what the learner sees
+
+### T22: Dashboard wording: words reviewed vs. reviews per day (no issue yet)
+
+**Priority:** P2. **Depends on:** T13 (done). Owner decision 2026-11-11 (option A, text only), after manual testing.
+
+## Goal
+
+The dashboard says clearly that the tile counts words and the bar chart counts reviews, so bars adding up to more than the number of words no longer looks like a bug. No backend or `openapi.yaml` change.
+
+## Acceptance criteria
+
+Observed: the tile "Reviewed this week" is the number of distinct words (`DashboardStats.reviewed_this_week` in `openapi.yaml`; spec §6.7 "Words reviewed this week"). The bar chart counts review events per day and repeats each count (`DailyActivity.count`). Both match the contract, but the screen does not say so.
+
+- [ ] The tile label reads "Words reviewed this week" (was "Reviewed this week"); its value is unchanged
+- [ ] The chart is labelled as reviews. The visible heading of the chart card changes from "This week" to "Reviews per day", and the accessible name of the chart (`role="img"`) changes from "Review activity this week" to "Review activity this week (every review counts)"
+- [ ] The tile and the chart can be told apart on screen: one says words, the other says reviews
+- [ ] A word reviewed three times in one week counts once in the tile and three times in the chart, and the labels do not contradict that (checked with the stats of such a case)
+- [ ] The text still follows spec §6.7: no study-days metric, no due-today count, no recall percentage or accuracy, no new-words-this-week metric, and no extra explanatory paragraph that introduces one
+- [ ] The other tile ("Words & phrases collected"), the greeting, the buttons, the bar counts, the faded upcoming days and the empty state are unchanged
+- [ ] Tests that must be updated for the new labels: `src/test/dashboard.test.tsx` line 57 (`findByRole("img", { name: "Review activity this week" })`; the name is a string match, so it must become the new full name) and line 98 (`getByText("Reviewed this week")` must become "Words reviewed this week"). The other grep hits for "Review activity" / "Reviewed this week" are only in `routes/index.tsx`
+- [ ] Tests: a dashboard test pins all three new labels (tile, heading, chart name) and the words-versus-reviews case above, so a later change to the wording must change a test on purpose. The owner asked for this test case so the behaviour can be re-checked later
+- [ ] `npx vitest run` and `npx tsc --noEmit` pass
+
+## Out of scope
+
+- Any change to what is counted, to `GET /api/dashboard`, `openapi.yaml` or the spec. Spec §6.7 already says "Words reviewed this week" for the tile and "review activity" for the chart
+- Showing the number of reviews as a second tile or a total on the chart. Not requested; it would add a metric §6.7 does not list. No follow-up filed
+- Making the chart count distinct words per day (a contract change). Not requested
+
+## Constraints
+
+- Stay inside `frontend/src/routes/index.tsx` and `frontend/src/test/dashboard.test.tsx`
+- Text and `aria-label` only: no new components, no change to the `Stat` component or the chart's layout
+- Use plain wording suitable for a learner; no emojis
+- Tests follow `_docs/testing-standards.md`
+
 ## 5. GitHub Issues
 
 Done on 2026-11-08: the backlog and decisions D1–D5 were approved, and issues #1–#15 were filed in priority order, P0 first. Each issue is labeled with its priority and area.
@@ -1570,5 +1753,7 @@ Not filed yet:
 - F1–F3, follow-ups outside the MVP
 
 Filed later: #23 (T20) on 2026-11-08, a follow-up from #5 approved by the owner.
+
+Not filed yet: T21 and T22, two wording tasks from the owner's manual test on 2026-11-11 (option A for both).
 
 Groomed by the PM so far: #1 (T02). Once an issue is groomed, the issue is the source of truth; its section here is kept in sync.

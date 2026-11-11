@@ -546,7 +546,7 @@ describe("HTTP client responses and errors", () => {
 });
 
 describe("HTTP client credentials", () => {
-  it("no request sends Authorization or other custom headers, and none sends cookies", async () => {
+  it("no request sends Authorization or other custom headers, and none sends cookies to another origin", async () => {
     const spy = stubFetch(() => jsonResponse(200, ENTRY));
     const s = createHttpService({ baseUrl: BASE, timeZone: () => "Europe/Berlin" });
     await s.getEntry("42");
@@ -564,7 +564,7 @@ describe("HTTP client credentials", () => {
     expect(spy).toHaveBeenCalledTimes(9);
     for (let i = 0; i < 9; i++) {
       const { init } = call(spy, i);
-      expect(init.credentials).toBe("omit");
+      expect(init.credentials).toBe("same-origin");
       const headers = new Headers(init.headers);
       expect(headers.has("Authorization")).toBe(false);
       expect([...headers.keys()].filter((name) => name !== "content-type")).toEqual([]);

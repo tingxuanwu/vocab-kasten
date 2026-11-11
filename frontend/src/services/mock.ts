@@ -1,20 +1,59 @@
-// In-memory mock backend. Persists to localStorage in the browser when available.
+// In-memory test double of the backend for component and service tests. The app itself uses
+// the HTTP client (services/index.ts); nothing here is persisted. It keeps a private copy of
+// the scheduling rules so an answered card leaves the queue the way it does on the backend,
+// which owns and tests those rules (backend/tests/test_scheduling.py).
 import {
   isBlank,
   isComplete,
-  isDue,
-  nextSchedule,
-  scheduleOnMeaningChange,
-  DAY_MS,
-} from "./scheduler";
-import {
   NotFoundError,
   ValidationError,
   type EntryInput,
   type ReviewEvent,
+  type ReviewResult,
   type VocabService,
   type VocabularyEntry,
 } from "./types";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const REMEMBERED_INTERVALS = [3, 7, 14, 30];
+
+function isDue(e: VocabularyEntry, now: Date): boolean {
+  return isComplete(e) && e.next_review_at != null && new Date(e.next_review_at) <= now;
+}
+
+function addDays(date: Date, days: number): string {
+  return new Date(date.getTime() + days * DAY_MS).toISOString();
+}
+
+function nextSchedule(
+  consecutive: number,
+  result: ReviewResult,
+  now: Date,
+): { consecutive_remembered: number; interval_days: number; next_review_at: string } {
+  if (result === "again") {
+    return { consecutive_remembered: 0, interval_days: 1, next_review_at: addDays(now, 1) };
+  }
+  const c = consecutive + 1;
+  const interval = REMEMBERED_INTERVALS[Math.min(c, REMEMBERED_INTERVALS.length) - 1] ?? 30;
+  return {
+    consecutive_remembered: c,
+    interval_days: interval,
+    next_review_at: addDays(now, interval),
+  };
+}
+
+/** Scheduling fields for a newly complete / newly incomplete entry. */
+function scheduleOnMeaningChange(
+  wasComplete: boolean,
+  nowComplete: boolean,
+  now: Date,
+): Partial<VocabularyEntry> | null {
+  if (!wasComplete && nowComplete)
+    return { interval_days: 1, consecutive_remembered: 0, next_review_at: addDays(now, 1) };
+  if (wasComplete && !nowComplete)
+    return { interval_days: null, consecutive_remembered: 0, next_review_at: null };
+  return null;
+}
 
 interface State {
   entries: VocabularyEntry[];
@@ -23,9 +62,7 @@ interface State {
 
 export interface MockOptions {
   now?: () => Date;
-  storageKey?: string | null;
   seed?: boolean;
-  latencyMs?: number;
 }
 
 const opt = (v: string | null | undefined) => (isBlank(v) ? null : (v as string));
@@ -72,27 +109,40 @@ function seedState(now: Date): State {
     mk("seed-5", "unterwegs", "on the way, out and about"),
   ];
   const events: ReviewEvent[] = [
-    { id: "ev-1", vocabulary_entry_id: "seed-3", reviewed_at: iso(-1), result: "remembered", previous_interval_days: 1, next_interval_days: 3 },
-    { id: "ev-2", vocabulary_entry_id: "seed-1", reviewed_at: iso(-3), result: "again", previous_interval_days: 1, next_interval_days: 1 },
-    { id: "ev-3", vocabulary_entry_id: "seed-2", reviewed_at: iso(-3), result: "again", previous_interval_days: 1, next_interval_days: 1 },
+    {
+      id: "ev-1",
+      vocabulary_entry_id: "seed-3",
+      reviewed_at: iso(-1),
+      result: "remembered",
+      previous_interval_days: 1,
+      next_interval_days: 3,
+    },
+    {
+      id: "ev-2",
+      vocabulary_entry_id: "seed-1",
+      reviewed_at: iso(-3),
+      result: "again",
+      previous_interval_days: 1,
+      next_interval_days: 1,
+    },
+    {
+      id: "ev-3",
+      vocabulary_entry_id: "seed-2",
+      reviewed_at: iso(-3),
+      result: "again",
+      previous_interval_days: 1,
+      next_interval_days: 1,
+    },
   ];
   return { entries, events };
 }
 
 export function createMockService(options: MockOptions = {}): VocabService {
   const now = options.now ?? (() => new Date());
-  const key = options.storageKey ?? null;
-  const latency = options.latencyMs ?? 0;
-  const storage = key && typeof window !== "undefined" ? window.localStorage : null;
+  const state: State = options.seed ? seedState(now()) : { entries: [], events: [] };
 
-  let state: State = { entries: [], events: [] };
-  const stored = storage?.getItem(key!);
-  if (stored) state = JSON.parse(stored);
-  else if (options.seed) state = seedState(now());
-
-  const save = () => storage?.setItem(key!, JSON.stringify(state));
-  const delay = <T>(v: T): Promise<T> =>
-    new Promise((r) => (latency ? setTimeout(() => r(structuredClone(v)), latency) : r(structuredClone(v))));
+  // Callers get copies, as they would from a real backend.
+  const delay = <T>(v: T): Promise<T> => Promise.resolve(structuredClone(v));
   const find = (id: string) => {
     const e = state.entries.find((x) => x.id === id);
     if (!e) throw new NotFoundError("Entry not found");
@@ -104,7 +154,10 @@ export function createMockService(options: MockOptions = {}): VocabService {
     async listEntries(search) {
       const q = search?.trim().toLowerCase();
       const list = state.entries
-        .filter((e) => !q || e.term.toLowerCase().includes(q) || (e.meaning ?? "").toLowerCase().includes(q))
+        .filter(
+          (e) =>
+            !q || e.term.toLowerCase().includes(q) || (e.meaning ?? "").toLowerCase().includes(q),
+        )
         .sort((a, b) => b.created_at.localeCompare(a.created_at));
       return delay(list);
     },
@@ -130,7 +183,6 @@ export function createMockService(options: MockOptions = {}): VocabService {
         ...scheduleOnMeaningChange(false, meaning != null, t),
       };
       state.entries.push(entry);
-      save();
       return delay(entry);
     },
     async updateEntry(id, input: EntryInput) {
@@ -148,7 +200,6 @@ export function createMockService(options: MockOptions = {}): VocabService {
         updated_at: t.toISOString(),
         ...scheduleOnMeaningChange(wasComplete, meaning != null, t),
       });
-      save();
       return delay(e);
     },
     async deleteEntry(id) {
@@ -156,7 +207,6 @@ export function createMockService(options: MockOptions = {}): VocabService {
       state.entries = state.entries.filter((e) => e.id !== id);
       // Cascade: review history is not retained after deletion.
       state.events = state.events.filter((ev) => ev.vocabulary_entry_id !== id);
-      save();
       return delay(undefined);
     },
     async getReviewQueue() {
@@ -181,29 +231,34 @@ export function createMockService(options: MockOptions = {}): VocabService {
         previous_interval_days: prev,
         next_interval_days: e.interval_days!,
       });
-      save();
       return delay(e);
     },
     async listReviewEvents(entryId) {
       return delay(state.events.filter((ev) => !entryId || ev.vocabulary_entry_id === entryId));
     },
     async getDashboardStats() {
+      // The calendar week, Monday to Sunday in local time, as the backend computes it
+      // (openapi.yaml getDashboardStats). Only reviews from Monday to today count.
       const t = now();
-      const days = Array.from({ length: 7 }, (_, i) => localDay(new Date(t.getTime() - (6 - i) * DAY_MS)));
+      const sinceMonday = (t.getDay() + 6) % 7;
+      const days = Array.from({ length: 7 }, (_, i) =>
+        localDay(new Date(t.getFullYear(), t.getMonth(), t.getDate() - sinceMonday + i)),
+      );
+      const today = localDay(t);
       const counts = new Map(days.map((d) => [d, 0]));
-      for (const ev of state.events) {
+      const thisWeek = state.events.filter((ev) => {
         const d = localDay(new Date(ev.reviewed_at));
-        if (counts.has(d)) counts.set(d, counts.get(d)! + 1);
+        return counts.has(d) && d <= today;
+      });
+      for (const ev of thisWeek) {
+        const d = localDay(new Date(ev.reviewed_at));
+        counts.set(d, counts.get(d)! + 1);
       }
-      const weeklyActivity = days.map((date) => ({ date, count: counts.get(date)! }));
-      // A word reviewed several times this week still counts once.
-      const reviewedThisWeek = new Set(
-        state.events.filter((ev) => counts.has(localDay(new Date(ev.reviewed_at)))).map((ev) => ev.vocabulary_entry_id),
-      ).size;
       return delay({
         total_entries: state.entries.length,
-        reviewed_this_week: reviewedThisWeek,
-        weekly_activity: weeklyActivity,
+        // A word reviewed several times this week still counts once.
+        reviewed_this_week: new Set(thisWeek.map((ev) => ev.vocabulary_entry_id)).size,
+        weekly_activity: days.map((date) => ({ date, count: counts.get(date)! })),
       });
     },
   };
