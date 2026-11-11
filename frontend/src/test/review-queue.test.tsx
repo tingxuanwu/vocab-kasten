@@ -109,6 +109,28 @@ describe("review queue across visits", () => {
   });
 });
 
+describe("review next-day note", () => {
+  const note =
+    "New words are scheduled for the next day. You can practise them now with Review again.";
+
+  it("explains on the empty screen that new words are due the next day", async () => {
+    vi.spyOn(services, "getReviewQueue").mockResolvedValue([]);
+    mount();
+    expect(await screen.findByText("Nothing to review right now")).toBeInTheDocument();
+    expect(screen.getByText(note)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Review again" })).toBeInTheDocument();
+    expect(screen.queryByText(/will show up here when they're due/)).toBeNull();
+  });
+
+  it("repeats the note on the finished screen after the word count", async () => {
+    mount();
+    for (let i = 0; i < 3; i++) await answer("Remembered");
+    expect(await screen.findByText("Nice work!")).toBeInTheDocument();
+    expect(screen.getByText("You reviewed 3 words.")).toBeInTheDocument();
+    expect(screen.getByText(note)).toBeInTheDocument();
+  });
+});
+
 describe("review queue within a session", () => {
   it("keeps the count and order while answering", async () => {
     mount();
