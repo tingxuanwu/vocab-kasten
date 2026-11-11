@@ -54,7 +54,9 @@ async function showWeekOn(today: Date) {
   vi.setSystemTime(today);
   vi.spyOn(services, "getDashboardStats").mockResolvedValue(structuredClone(STATS));
   mount();
-  const chart = await screen.findByRole("img", { name: "Review activity this week" });
+  const chart = await screen.findByRole("img", {
+    name: "Review activity this week (every review counts)",
+  });
   return within(chart).getAllByTestId("chart-day");
 }
 
@@ -95,7 +97,35 @@ describe("dashboard week", () => {
   it("shows the totals next to the chart", async () => {
     await showWeekOn(new Date(2026, 10, 11, 12));
     expect(screen.getByText("Words & phrases collected").nextElementSibling).toHaveTextContent("3");
-    expect(screen.getByText("Reviewed this week").nextElementSibling).toHaveTextContent("2");
+    expect(screen.getByText("Words reviewed this week").nextElementSibling).toHaveTextContent("2");
+  });
+});
+
+describe("dashboard wording", () => {
+  it("labels the tile as words and the chart as reviews", async () => {
+    await showWeekOn(new Date(2026, 10, 11, 12));
+    expect(screen.getByText("Words reviewed this week")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Reviews per day" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", { name: "Review activity this week (every review counts)" }),
+    ).toBeInTheDocument();
+  });
+
+  it("counts a word reviewed three times once in the tile and three times in the chart", async () => {
+    vi.setSystemTime(new Date(2026, 10, 11, 12));
+    vi.spyOn(services, "getDashboardStats").mockResolvedValue({
+      total_entries: 1,
+      reviewed_this_week: 1,
+      weekly_activity: STATS.weekly_activity.map((d) =>
+        d.date === "2026-11-11" ? { ...d, count: 3 } : { ...d, count: 0 },
+      ),
+    });
+    mount();
+    const chart = await screen.findByRole("img", {
+      name: "Review activity this week (every review counts)",
+    });
+    expect(screen.getByText("Words reviewed this week").nextElementSibling).toHaveTextContent("1");
+    expect(within(chart).getAllByTestId("chart-day")[2]).toHaveTextContent("3");
   });
 });
 
