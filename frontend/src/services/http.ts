@@ -111,7 +111,7 @@ export function createHttpService(options: HttpServiceOptions = {}): VocabServic
     // "/" is legal in a query string; keep it readable (`timezone=Europe/Berlin`).
     const query = spec.query?.toString().replace(/%2F/gi, "/");
     const url = `${baseUrl}${spec.path}${query ? `?${query}` : ""}`;
-    const init: RequestInit = { method: spec.method, credentials: "omit" };
+    const init: RequestInit = { method: spec.method, credentials: "same-origin" };
     if (spec.body !== undefined) {
       init.headers = { "Content-Type": "application/json" };
       init.body = JSON.stringify(spec.body);

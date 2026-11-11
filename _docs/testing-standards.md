@@ -306,7 +306,7 @@ The engineer tests the relevant ones, and QA checks they're tested. If the PM li
 
 What to test now:
 
-- **No credentials are needed or sent.** After T12, the HTTP client test asserts that requests carry no `Authorization` header or cookies. This keeps the contract honest.
+- **No credentials are needed or sent.** After T12, the HTTP client test asserts that requests carry no `Authorization` header and use `credentials: "same-origin"`: the browser's own cookies go only to the page's origin (a private Codespaces port needs its login cookie on `/api`), never to another origin. The app sets no cookies itself. This keeps the contract honest.
 - **CORS is the only access control.** A request from an allowed origin gets CORS headers for `GET`, `POST`, `PUT` and `DELETE`, and a request from a disallowed origin doesn't. Allowed origins come from an environment variable (T03 acceptance criterion, decision D5).
 
 If accounts are added later (not MVP), that task must add, at minimum:

@@ -1263,7 +1263,7 @@ Responses and errors
 
 No credentials (`_docs/testing-standards.md` §9)
 
-- [ ] No request has an `Authorization` header, and every request is made with `credentials: "omit"`, so no cookies are sent
+- [ ] No request has an `Authorization` header, and every request is made with `credentials: "same-origin"`, so cookies go only to the page's own origin (a private Codespaces port needs its login cookie on `/api`) and never to another origin
 
 Dev proxy (`frontend/vite.config.ts`)
 
