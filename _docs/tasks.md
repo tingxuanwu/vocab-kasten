@@ -126,6 +126,8 @@ Tasks are listed in implementation order. Issues were filed by priority, P0 firs
 | T16 | [#14](https://github.com/tingxuanwu/vocab-kasten/issues/14) | Project README | P1 | Docs | T13 |
 | T17 | [#15](https://github.com/tingxuanwu/vocab-kasten/issues/15) | Keep search results stable while typing | P2 | Frontend | T13 |
 | T20 | [#23](https://github.com/tingxuanwu/vocab-kasten/issues/23) | Search finds umlauts and ß from ae, oe, ue and ss | P2 | Backend | T07 |
+| T21 | No issue yet | Review empty state explains that new words are due the next day | P2 | Frontend | T13 |
+| T22 | No issue yet | Dashboard wording: words reviewed vs. reviews per day | P2 | Frontend | T13 |
 
 **Order, not dependency:** T18 comes after T06 and before T07. It only needs T05, but it changes `app/config.py`, `app/database.py` and `tests/conftest.py`, which T07 to T10 build on, so it goes in before the endpoints. T18 was filed after the others, so its ID is out of order in this table. T19 comes after T18 and before T09: it only needs T05, but T09 is the first task that writes review events and intervals above 1 (T07 and T08 only write 1 or null, through the scheduling service), so the contract, schemas and database should reject invalid intervals by then. Its ID is out of order for the same reason. T20 only needs T07 and can go in any time after it. It was filed later as a follow-up from #5, so it is listed last.
 
@@ -1669,6 +1671,78 @@ Supersession, tests and docs
 - Tests follow `_docs/testing-standards.md`: real temporary SQLite database through the `client`, `clock` and `make_entry` fixtures, assert status code and body, behaviour-describing names, German test data
 - Don't add dependencies
 
+### T21: Review empty state explains that new words are due the next day (no issue yet)
+
+**Priority:** P2. **Depends on:** T13 (done). Owner decision 2026-11-11 (option A, wording only), after manual testing.
+
+## Goal
+
+When the learner opens Review with nothing due, the page says why (new words are scheduled for the next day) and points to "Review again" for practising now. No scheduling, spec or backend change.
+
+## Acceptance criteria
+
+Observed: after adding a word with a meaning, Review says "Nothing to review right now" and the word only appears after pressing "Review again". That is correct per spec §5.2 and §6.1: the first review is due one day after the meaning is saved (the backend sets `next_review_at = created_at + 24h`). "Review again" is the practice round (F6) listing all complete entries.
+
+- [ ] With nothing due (the `done === 0` case), the heading still reads "Nothing to review right now"
+- [ ] Below it, the text says that new words are scheduled for the next day and that the learner can practise them now with "Review again". Suggested copy: "New words are scheduled for the next day. You can practise them now with Review again." The engineer may adjust the phrasing, but both ideas must be there and the button label stays exactly "Review again"
+- [ ] The old text "Words with a meaning will show up here when they're due." is gone
+- [ ] After finishing a session (the `done > 0` "Nice work!" screen), the "You reviewed N words." line stays and a second sentence says the same thing (new words are scheduled for the next day; "Review again" practises now), so the finished screen does not leave the learner guessing
+- [ ] Singular and plural of "You reviewed 1 word." / "N words." are unchanged
+- [ ] The buttons "Go to vocabulary" and "Review again" behave as before: "Review again" still loads the practice round of all complete entries, and shows "Loading…" while pending
+- [ ] With no entries at all, the same empty text is shown and nothing breaks (no error, "Review again" still works and leads back to the same screen)
+- [ ] Tests: a component test in `src/test/review-queue.test.tsx` (or `vocabulary-flows.test.tsx`) pins the new text in the empty case and in the finished case, so a later change to the wording must change a test on purpose. The owner asked for this test case so the behaviour can be re-checked later
+- [ ] The existing tests that find "Nothing to review right now" (`review-queue.test.tsx` lines 61, 71, 108) and "Nice work!" still pass unchanged; `npx vitest run` and `npx tsc --noEmit` pass
+
+## Out of scope
+
+- Changing when a word is first due, or any scheduling, spec §5.2/§6.1 or backend change. The next-day rule stays
+- Showing review progress when returning to Review: F5
+- Resuming or changing the "Review again" practice round: F6
+- The 20-card session limit and its end card: F8
+- Showing when the next word is due. Not requested; no follow-up filed
+
+## Constraints
+
+- Stay inside `frontend/src/routes/review.tsx` and the frontend tests in `frontend/src/test/`
+- Text only: no new components, queries, props or service calls
+- Keep the existing look (same classes, same layout); no emojis
+- Tests follow `_docs/testing-standards.md`; assert what the learner sees
+
+### T22: Dashboard wording: words reviewed vs. reviews per day (no issue yet)
+
+**Priority:** P2. **Depends on:** T13 (done). Owner decision 2026-11-11 (option A, text only), after manual testing.
+
+## Goal
+
+The dashboard says clearly that the tile counts words and the bar chart counts reviews, so bars adding up to more than the number of words no longer looks like a bug. No backend or `openapi.yaml` change.
+
+## Acceptance criteria
+
+Observed: the tile "Reviewed this week" is the number of distinct words (`DashboardStats.reviewed_this_week` in `openapi.yaml`; spec §6.7 "Words reviewed this week"). The bar chart counts review events per day and repeats each count (`DailyActivity.count`). Both match the contract, but the screen does not say so.
+
+- [ ] The tile label reads "Words reviewed this week" (was "Reviewed this week"); its value is unchanged
+- [ ] The chart is labelled as reviews. The visible heading of the chart card changes from "This week" to "Reviews per day", and the accessible name of the chart (`role="img"`) changes from "Review activity this week" to "Review activity this week (every review counts)"
+- [ ] The tile and the chart can be told apart on screen: one says words, the other says reviews
+- [ ] A word reviewed three times in one week counts once in the tile and three times in the chart, and the labels do not contradict that (checked with the stats of such a case)
+- [ ] The text still follows spec §6.7: no study-days metric, no due-today count, no recall percentage or accuracy, no new-words-this-week metric, and no extra explanatory paragraph that introduces one
+- [ ] The other tile ("Words & phrases collected"), the greeting, the buttons, the bar counts, the faded upcoming days and the empty state are unchanged
+- [ ] Tests that must be updated for the new labels: `src/test/dashboard.test.tsx` line 57 (`findByRole("img", { name: "Review activity this week" })`; the name is a string match, so it must become the new full name) and line 98 (`getByText("Reviewed this week")` must become "Words reviewed this week"). The other grep hits for "Review activity" / "Reviewed this week" are only in `routes/index.tsx`
+- [ ] Tests: a dashboard test pins all three new labels (tile, heading, chart name) and the words-versus-reviews case above, so a later change to the wording must change a test on purpose. The owner asked for this test case so the behaviour can be re-checked later
+- [ ] `npx vitest run` and `npx tsc --noEmit` pass
+
+## Out of scope
+
+- Any change to what is counted, to `GET /api/dashboard`, `openapi.yaml` or the spec. Spec §6.7 already says "Words reviewed this week" for the tile and "review activity" for the chart
+- Showing the number of reviews as a second tile or a total on the chart. Not requested; it would add a metric §6.7 does not list. No follow-up filed
+- Making the chart count distinct words per day (a contract change). Not requested
+
+## Constraints
+
+- Stay inside `frontend/src/routes/index.tsx` and `frontend/src/test/dashboard.test.tsx`
+- Text and `aria-label` only: no new components, no change to the `Stat` component or the chart's layout
+- Use plain wording suitable for a learner; no emojis
+- Tests follow `_docs/testing-standards.md`
+
 ## 5. GitHub Issues
 
 Done on 2026-11-08: the backlog and decisions D1–D5 were approved, and issues #1–#15 were filed in priority order, P0 first. Each issue is labeled with its priority and area.
@@ -1679,5 +1753,7 @@ Not filed yet:
 - F1–F3, follow-ups outside the MVP
 
 Filed later: #23 (T20) on 2026-11-08, a follow-up from #5 approved by the owner.
+
+Not filed yet: T21 and T22, two wording tasks from the owner's manual test on 2026-11-11 (option A for both).
 
 Groomed by the PM so far: #1 (T02). Once an issue is groomed, the issue is the source of truth; its section here is kept in sync.
