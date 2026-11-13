@@ -18,6 +18,7 @@ Update this table when an issue changes what exists. It replaces the status tabl
 | Contract test | `backend/tests/test_contract.py` compares `openapi.yaml` with the generated schema and runs with `uv run pytest` (#12) |
 | End-to-end tests | Not started (T14, deferred). Playwright isn't installed |
 | CI | Not started (T04, deferred). No `.github/` folder |
+| Tooling | No Makefile yet (T23): backend and frontend are started and tested with their own commands |
 | Docs | `_docs/` is current. No root README yet (#14). `frontend/AGENTS.md` and `frontend/README.md` still describe Lovable (#13, #14) |
 
 ### Original assessment, 2026-11-07
@@ -127,6 +128,7 @@ Tasks are listed in implementation order. Issues were filed by priority, P0 firs
 | T20 | [#23](https://github.com/tingxuanwu/vocab-kasten/issues/23) | Search finds umlauts and ß from ae, oe, ue and ss | P2 | Backend | T07 |
 | T21 | No issue yet | Review empty state explains that new words are due the next day | P2 | Frontend | T13 |
 | T22 | No issue yet | Dashboard wording: words reviewed vs. reviews per day | P2 | Frontend | T13 |
+| T23 | No issue yet | Makefile: one command each to run, test and lint | P2 | Tooling | T01, T03, T12 |
 
 **Order, not dependency:** T18 comes after T06 and before T07. It only needs T05, but it changes `app/config.py`, `app/database.py` and `tests/conftest.py`, which T07 to T10 build on, so it goes in before the endpoints. T18 was filed after the others, so its ID is out of order in this table. T19 comes after T18 and before T09: it only needs T05, but T09 is the first task that writes review events and intervals above 1 (T07 and T08 only write 1 or null, through the scheduling service), so the contract, schemas and database should reject invalid intervals by then. Its ID is out of order for the same reason. T20 only needs T07 and can go in any time after it. It was filed later as a follow-up from #5, so it is listed last.
 
@@ -1785,6 +1787,78 @@ Observed: the tile "Reviewed this week" is the number of distinct words (`Dashbo
 - Use plain wording suitable for a learner; no emojis
 - Tests follow `_docs/testing-standards.md`
 
+### T23: Makefile: one command each to run, test and lint (no issue yet)
+
+**Priority:** P2. **Depends on:** T01 (npm, lint passing), T03 (backend with `uv`), T12 (the Vite proxy of `/api` to port 8000). All done. Added 2026-11-13 at the owner's request, so the owner can run the project without remembering which folder and tool each part uses.
+
+## Goal
+
+A `Makefile` at the repository root gives one command each to install, run, test, lint and build the project, from the repo root, in a fresh clone after `make install`. `make test` and `make lint` fail (non-zero exit) if any part fails, so CI (T04) can call them later.
+
+## Targets
+
+| Target | What it runs |
+| --- | --- |
+| `make help` (the default, plain `make` runs it) | Prints every target with a one-line description |
+| `make install` | `cd backend && uv sync`, then `cd frontend && npm ci` |
+| `make run-backend` | `cd backend && uv run uvicorn app.main:app --port 8000` |
+| `make run-frontend` | `cd frontend && npm run dev` (port 8080, proxies `/api` to localhost:8000) |
+| `make run` | Backend and frontend dev servers together; Ctrl-C stops both |
+| `make test` | `cd backend && uv run pytest`, then `cd frontend && npm test` |
+| `make lint` | `cd frontend && npm run lint`, then `cd frontend && npx tsc --noEmit` |
+| `make build` | `cd frontend && npm run build` |
+
+## Acceptance criteria
+
+- [ ] `/Makefile` exists at the repo root and `make` with no target prints the help text: all eight targets above, each with a one-line description, exit code 0. `make help` prints the same
+- [ ] Every target above is declared in `.PHONY`
+- [ ] After `git clone` into an empty folder and `make install`, no other manual step is needed for the targets below (checked in a fresh clone, not only in the working copy)
+- [ ] `make install` creates `backend/.venv` and `frontend/node_modules` and exits 0. Running it a second time also exits 0
+- [ ] `make run-backend` starts the API: `curl -s localhost:8000/openapi.json` returns JSON while it runs
+- [ ] `make run-frontend` starts the dev server: `curl -sI localhost:8080` returns 200 while it runs
+- [ ] `make run` starts both: with it running, `curl -s localhost:8080/api/dashboard` returns JSON through the proxy (the backend answers), and the page at http://localhost:8080 loads its data
+- [ ] Ctrl-C (SIGINT) in the terminal running `make run` stops both servers: afterwards `curl localhost:8000` and `curl localhost:8080` both fail to connect, and `pgrep -af "uvicorn|vite"` lists no process left from this run. Checked by hand once and noted in the issue comment
+- [ ] If one server in `make run` exits on its own (for example port 8000 is already taken), the other is stopped too and `make run` exits non-zero. No process is left running
+- [ ] `make test` runs the backend tests and then the frontend tests, and exits 0 on the current repo. The output shows both the pytest summary and the vitest summary
+- [ ] `make test` exits non-zero when only the backend part fails, and when only the frontend part fails. Checked by hand by making one test fail temporarily, then reverting (`git status` clean). A failing backend part does not hide the frontend result: both parts run, and the exit code reports any failure
+- [ ] `make lint` runs the frontend lint and the type check, and exits 0 on the current repo (the 7 existing `react-refresh` warnings are allowed, they do not fail the command)
+- [ ] `make lint` exits non-zero when only lint fails, and when only the type check fails (checked by hand with a temporary change, then reverted). Both parts run even if the first fails
+- [ ] `make build` exits 0 and produces the frontend build output. No build output is added to git (`git status` shows nothing new that is not ignored; if the output folder is not in `.gitignore`, add it)
+- [ ] A missing tool gives a readable message, not a stack of errors: with `uv` or `npm` not on the `PATH`, `make install` prints which tool is missing and a pointer to `backend/README.md` (for `uv`) or to install Node, and exits non-zero
+- [ ] Targets work from the repo root and also with `make -C /path/to/repo <target>` from another folder (recipes do not depend on the current folder)
+- [ ] The comment at the top of the Makefile says it needs GNU make, and each target has a `##` description used by `help`
+- [ ] `_docs/tasks.md` §1 "Current state" mentions the Makefile and the commands (one line), and `backend/README.md` gets one line under "Run" and under its tests section pointing to `make run-backend` and `make test`
+
+## Out of scope
+
+- Docker and Docker Compose: F11 covers the personal production setup
+- CI: T04 is deferred. This task only makes `make test` and `make lint` suitable for CI to call later
+- The root README and run instructions in it: T16 (#14). T16 may link to the Makefile afterwards; this task does not touch `README.md` or `frontend/README.md`
+- Postgres or any database other than SQLite
+- A backend linter or formatter (none is installed; adding one is a new dependency). A backend lint step is an owner question below
+- Windows without WSL, BSD make or other `make` flavours
+- Production serving (`npm run preview`, running without reload, process managers)
+- Playwright end-to-end tests (T14), `npm run format`, `npm run test:watch`
+
+## Constraints
+
+- Files: `/Makefile` (new), the two doc lines in the last criterion, and `.gitignore` only if the build output folder is missing from it. No change to `backend/`, `frontend/src/`, `package.json` or `pyproject.toml`
+- No new dependency: GNU make, `uv`, `npm` and a POSIX shell only. Do not add `concurrently`, `npm-run-all`, `honcho` or similar
+- Do not add a root `package.json`. The frontend stays in `frontend/` and the backend in `backend/`
+- Use `.PHONY` for every target, `cd <dir> && ...` or `$(MAKE) -C <dir>` style recipes that do not rely on the caller's folder, and `$(MAKE)` for any recursive call
+- `make run` has to clean up its children without `make -j` or extra tools: start both servers as background jobs of one shell recipe, `trap` INT, TERM and EXIT to kill them, and `wait`. The Engineer checks that `uv run` and `npm run dev` pass the signal on to the real server process (uvicorn and vite), since a signal to the wrapper alone can leave the child alive. If not, run the servers through `exec` or kill the whole process group
+- `make test` and `make lint` run every part and then fail if any part failed (for example collect the status of each part in a shell variable, or use `-` plus a final check). Stopping at the first failure does not meet the acceptance criteria
+- Expected effort: 30 to 45 minutes, including the by-hand checks. The recipe for `run` is the only fiddly part
+- Follow `_docs/testing-standards.md` where it applies. A Makefile has no automated test here; the checks above are done by hand and noted on the issue
+
+## Open questions for the owner
+
+1. Should `make lint` also cover the backend? Nothing lints Python today (no `ruff` or similar), so this task only lints the frontend and type-checks it. Adding `ruff` would be a new dependency and a separate task. This task assumes no.
+2. Should `make run` serve on the fixed ports 8000 and 8080, as assumed here, or allow `make run BACKEND_PORT=8001`? The Vite proxy target is fixed to port 8000 in the config, so changing the backend port would also need a frontend change. This task assumes fixed ports.
+3. `make test` runs backend and frontend tests one after the other, not in parallel, so the output is readable. OK, or should it be parallel? This task assumes one after the other.
+4. Should `make build` also run `make lint` and `make test` first? This task assumes no: each target does one thing.
+5. Should `make install` use `npm ci` (exact lockfile versions, deletes `node_modules` first, slower) as stated, or `npm install` (faster, may change `package-lock.json`)? This task assumes `npm ci`.
+
 ## 5. GitHub Issues
 
 Done on 2026-11-08: the backlog and decisions D1–D5 were approved, and issues #1–#15 were filed in priority order, P0 first. Each issue is labeled with its priority and area.
@@ -1796,6 +1870,6 @@ Not filed yet:
 
 Filed later: #23 (T20) on 2026-11-08, a follow-up from #5 approved by the owner.
 
-Not filed yet: T21 and T22, two wording tasks from the owner's manual test on 2026-11-11 (option A for both).
+Not filed yet: T23 (Makefile), groomed 2026-11-13, waiting for the owner's answers to its open questions. T21 and T22, two wording tasks from the owner's manual test on 2026-11-11 (option A for both).
 
 Groomed by the PM so far: #1 (T02). Once an issue is groomed, the issue is the source of truth; its section here is kept in sync.
