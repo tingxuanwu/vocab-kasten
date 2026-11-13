@@ -18,7 +18,7 @@ Update this table when an issue changes what exists. It replaces the status tabl
 | Contract test | `backend/tests/test_contract.py` compares `openapi.yaml` with the generated schema and runs with `uv run pytest` (#12) |
 | End-to-end tests | Not started (T14, deferred). Playwright isn't installed |
 | CI | Not started (T04, deferred). No `.github/` folder |
-| Tooling | No Makefile yet (T23): backend and frontend are started and tested with their own commands |
+| Tooling | `Makefile` at the repo root (T23, #36): `make install`, `make run` (both dev servers), `make test`, `make lint`, `make build`; `make help` lists them |
 | Docs | `_docs/` is current. No root README yet (#14). `frontend/AGENTS.md` and `frontend/README.md` still describe Lovable (#13, #14) |
 
 ### Original assessment, 2026-11-07
@@ -128,7 +128,7 @@ Tasks are listed in implementation order. Issues were filed by priority, P0 firs
 | T20 | [#23](https://github.com/tingxuanwu/vocab-kasten/issues/23) | Search finds umlauts and ß from ae, oe, ue and ss | P2 | Backend | T07 |
 | T21 | No issue yet | Review empty state explains that new words are due the next day | P2 | Frontend | T13 |
 | T22 | No issue yet | Dashboard wording: words reviewed vs. reviews per day | P2 | Frontend | T13 |
-| T23 | No issue yet | Makefile: one command each to run, test and lint | P2 | Tooling | T01, T03, T12 |
+| T23 | [#36](https://github.com/tingxuanwu/vocab-kasten/issues/36) | Makefile: one command each to run, test and lint | P2 | Tooling | T01, T03, T12 |
 
 **Order, not dependency:** T18 comes after T06 and before T07. It only needs T05, but it changes `app/config.py`, `app/database.py` and `tests/conftest.py`, which T07 to T10 build on, so it goes in before the endpoints. T18 was filed after the others, so its ID is out of order in this table. T19 comes after T18 and before T09: it only needs T05, but T09 is the first task that writes review events and intervals above 1 (T07 and T08 only write 1 or null, through the scheduling service), so the contract, schemas and database should reject invalid intervals by then. Its ID is out of order for the same reason. T20 only needs T07 and can go in any time after it. It was filed later as a follow-up from #5, so it is listed last.
 
@@ -1787,7 +1787,7 @@ Observed: the tile "Reviewed this week" is the number of distinct words (`Dashbo
 - Use plain wording suitable for a learner; no emojis
 - Tests follow `_docs/testing-standards.md`
 
-### T23: Makefile: one command each to run, test and lint (no issue yet)
+### T23: Makefile: one command each to run, test and lint ([#36](https://github.com/tingxuanwu/vocab-kasten/issues/36))
 
 **Priority:** P2. **Depends on:** T01 (npm, lint passing), T03 (backend with `uv`), T12 (the Vite proxy of `/api` to port 8000). All done. Added 2026-11-13 at the owner's request, so the owner can run the project without remembering which folder and tool each part uses.
 
@@ -1870,6 +1870,6 @@ Not filed yet:
 
 Filed later: #23 (T20) on 2026-11-08, a follow-up from #5 approved by the owner.
 
-Not filed yet: T23 (Makefile), groomed 2026-11-13, waiting for the owner's answers to its open questions. T21 and T22, two wording tasks from the owner's manual test on 2026-11-11 (option A for both).
+Filed later: #36 (T23, Makefile) on 2026-11-13. Not filed yet: T21 and T22, two wording tasks from the owner's manual test on 2026-11-11 (option A for both).
 
 Groomed by the PM so far: #1 (T02). Once an issue is groomed, the issue is the source of truth; its section here is kept in sync.

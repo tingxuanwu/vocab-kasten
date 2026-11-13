@@ -25,6 +25,8 @@ FastAPI app with SQLite persistence. The API contract is [`openapi.yaml`](../ope
 uv run uvicorn app.main:app --port 8000
 ```
 
+From the repo root, `make run-backend` does the same (and `make run` starts the frontend too).
+
 - API documentation: http://localhost:8000/docs
 - Generated OpenAPI schema: http://localhost:8000/openapi.json
 - API routes are served under `/api`
@@ -47,6 +49,8 @@ The database starts empty. Tables are created on startup with SQLAlchemy's `crea
 ```sh
 uv run pytest
 ```
+
+From the repo root, `make test` runs these tests and then the frontend tests.
 
 Each test uses its own temporary database, so the tests never create or change the development database.
 
