@@ -27,14 +27,13 @@ run-backend: ## Start the API on http://localhost:8000
 run-frontend: ## Start the dev server on http://localhost:8080 (proxies /api to port 8000)
 	cd "$(FRONTEND)" && npm run dev
 
-# Each server is a background job in its own process group (set -m), so one
-# kill of the group also stops uv/npm wrappers and the real server below them.
+# Both servers are background jobs of one shell. On INT, TERM or EXIT the shell
+# sends TERM to every process below each job, deepest first, because npm does not
+# pass the signal on to vite (killing only npm leaves vite running), then waits.
 run: ## Start backend and frontend together; Ctrl-C stops both
-	@set -m; \
-	alive() { s=$$(ps -o stat= -p "$$1" 2>/dev/null); [ -n "$$s" ] && [ "$${s#Z}" = "$$s" ]; }; \
-	stop() { trap '' INT TERM EXIT; \
-		for p in $$bpid $$fpid; do kill -TERM -- -$$p 2>/dev/null; done; \
-		wait 2>/dev/null; }; \
+	@alive() { s=$$(ps -o stat= -p "$$1" 2>/dev/null); [ -n "$$s" ] && [ "$${s#Z}" = "$$s" ]; }; \
+	killtree() { for c in $$(pgrep -P "$$1" 2>/dev/null); do killtree "$$c"; done; kill -TERM "$$1" 2>/dev/null; }; \
+	stop() { trap '' INT TERM EXIT; killtree $$bpid; killtree $$fpid; wait; }; \
 	trap 'stop; exit 130' INT TERM; \
 	trap 'stop' EXIT; \
 	(cd "$(BACKEND)" && exec uv run uvicorn app.main:app --port 8000) & bpid=$$!; \
