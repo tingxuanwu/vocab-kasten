@@ -12,7 +12,7 @@ Update this table when an issue changes what exists. It replaces the status tabl
 | Area | State |
 | --- | --- |
 | Frontend | React 19, TypeScript (`strict`), TanStack Start, Router and Query, Vite 8, Tailwind, Radix/shadcn UI. The UI is largely complete. All data access goes through `VocabService` (`src/services/types.ts`). The app runs on the backend: `src/services/index.ts` selects the HTTP client (`src/services/http.ts`, #9), with nothing in `localStorage` (#10). `src/services/mock.ts` is an in-memory test double for component tests, and `scheduler.ts` is gone; scheduling lives in the backend (#10). Finished review cards no longer come back (#1) |
-| Frontend tooling | Vitest tests pass. `npx tsc --noEmit` passes. `npm run lint` fails on Prettier errors until T01 (#11). Both `bun.lock` and `package-lock.json` exist (T01) |
+| Frontend tooling | Vitest tests pass. `npx tsc --noEmit` passes. `npm run lint` exits 0 (7 `react-refresh` warnings remain). `npm` is the package manager; only `package-lock.json` exists (#11) |
 | Backend | FastAPI, SQLAlchemy, SQLite, pytest, managed with `uv`. Done: skeleton (#2), models and schemas (#3), scheduling (#4), database URL (#19), entries create/get/list/search (#5), update/delete (#6), interval constraints (#21), review queue, submission and events (#7), dashboard (#8). All MVP endpoints in `openapi.yaml` exist |
 | Integration | HTTP client `createHttpService` and the Vite dev proxy for `/api` to port 8000 done (#9). The app runs on the backend: every page reads and writes through the HTTP client, queries retry once for temporary failures, and pages show their errors when the backend is down (#10) |
 | Contract test | Not started (#12) |
@@ -58,7 +58,6 @@ The rest of this section is the assessment as first written. It is the baseline 
 
 - `AGENTS.md` links to `_docs/process.md`, which does not exist.
 - `frontend/AGENTS.md` still contains Lovable rules that contradict the move to Claude Code (T15).
-- `frontend/` has both `bun.lock` and `package-lock.json` (T01).
 - `uv` is required by `AGENTS.md` but is not installed in this Codespace (T03).
 - The root `.gitignore` will not cover SQLite files or Python build output (T03).
 
