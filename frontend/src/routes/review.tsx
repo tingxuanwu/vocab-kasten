@@ -112,10 +112,13 @@ function ReviewPage() {
         <h1 className="font-display text-3xl font-semibold">
           {done ? "Nice work!" : "Nothing to review right now"}
         </h1>
+        {done > 0 && (
+          <p className="mt-2 text-muted-foreground">
+            {`You reviewed ${done} ${done === 1 ? "word" : "words"}.`}
+          </p>
+        )}
         <p className="mt-2 text-muted-foreground">
-          {done
-            ? `You reviewed ${done} ${done === 1 ? "word" : "words"}.`
-            : "Words with a meaning will show up here when they're due."}
+          New words are scheduled for the next day. You can practise them now with Review again.
         </p>
         <div className="mt-6 flex justify-center gap-3">
           <Link to="/vocabulary" className={btn.outline}>

@@ -52,15 +52,15 @@ function Dashboard() {
 
       <section className="grid gap-4 sm:grid-cols-2">
         <Stat label="Words & phrases collected" value={data.total_entries} />
-        <Stat label="Reviewed this week" value={data.reviewed_this_week} />
+        <Stat label="Words reviewed this week" value={data.reviewed_this_week} />
       </section>
 
       <section className="index-card p-6">
-        <h2 className="font-display text-xl font-semibold">This week</h2>
+        <h2 className="font-display text-xl font-semibold">Reviews per day</h2>
         <div
           className="mt-6 flex h-40 items-end gap-3"
           role="img"
-          aria-label="Review activity this week"
+          aria-label="Review activity this week (every review counts)"
         >
           {data.weekly_activity.map((d) => {
             // Days after today haven't happened yet: no count, no bar, a faded label.
