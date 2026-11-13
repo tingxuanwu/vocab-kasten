@@ -19,7 +19,7 @@ Update this table when an issue changes what exists. It replaces the status tabl
 | End-to-end tests | Not started (T14, deferred). Playwright isn't installed |
 | CI | Not started (T04, deferred). No `.github/` folder |
 | Tooling | `Makefile` at the repo root (T23, #36): `make install`, `make run` (both dev servers), `make test`, `make lint`, `make build`; `make help` lists them |
-| Docs | `_docs/` is current. No root README yet (#14). `frontend/AGENTS.md` and `frontend/README.md` still describe Lovable (#13, #14) |
+| Docs | `_docs/` is current. No root README yet (#14, re-groomed 2026-11-13). `frontend/AGENTS.md` still describes Lovable (#13); `frontend/README.md` does too (#14) |
 
 ### Original assessment, 2026-11-07
 
@@ -49,7 +49,7 @@ The rest of this section is the assessment as first written. It is the baseline 
 | Backend tests with pytest (§10) | Not implemented | Depends on the backend |
 | Playwright tests (§10) | Not implemented | Not installed (T14) |
 | GitHub Actions CI (§10) | Not implemented | No `.github/` folder (T04) |
-| Run and test documentation (§3) | Partial | `frontend/README.md` is about Lovable; no root README (T16) |
+| Run and test documentation (§3) | Partial | `frontend/README.md` is about Lovable; no root README (T16, #14) |
 
 ### Bug confirmed during assessment
 
@@ -1568,31 +1568,98 @@ Nothing in the repository directs people or agents back to Lovable, and the app 
 
 ### T16: Project README ([#14](https://github.com/tingxuanwu/vocab-kasten/issues/14))
 
-**Priority:** P1. **Depends on:** T13.
+**Priority:** P1. **Depends on:** T13 (done), T23 (the Makefile, done). Re-groomed 2026-11-13 against the current repo; the owner wants the README good enough for a CV or portfolio.
 
 ## Goal
 
-Someone who has never seen the project can install, run, and test it using only the README.
+Someone who has never seen the project, such as a recruiter or a hiring manager, can understand what VocabKasten is, how it was built and how far it has got, and can install, run and test it from the README alone. The README is the front page of the repository and should be good enough to show on a CV or portfolio, without claiming anything that does not exist.
 
 ## Acceptance criteria
 
-- [ ] A root `README.md` describes the product and the MVP scope
-- [ ] Following it on a fresh clone starts both frontend and backend
-- [ ] It includes commands for every test suite, and they work as written
-- [ ] It lists all environment variables and their defaults
-- [ ] It explains that deleting an entry also deletes its review history (required by spec §6.3)
-- [ ] It links to `_docs/spec.md` and `openapi.yaml`
-- [ ] `frontend/README.md` no longer describes Lovable as the way to develop this project
+Every command, URL, path and variable in the README is checked against the repo by running or opening it. No criterion is met "by reading it once".
+
+### Product and scope
+
+- [ ] A root `README.md` opens with a one-sentence description and a short product section: what VocabKasten does (capture German words, complete them later with a meaning and details, review flashcards with Again/Remembered, rule-based spaced repetition, a weekly dashboard) and who it is for (spec §1, §2). It states the MVP scope in a few bullets and what is excluded (spec §4)
+- [ ] A screenshot or GIF of the app is shown, or a placeholder is marked as follows: exactly one line `<!-- TODO(owner): screenshot or GIF of the review flow -->` directly under the product section, and no broken image link. Subagents have no browser, so the owner supplies the image (open question 1). A broken `![...](...)` pointing at a missing file fails this criterion
+
+### Tech stack and architecture
+
+- [ ] A tech stack list matches `package.json` and `pyproject.toml` (checked by reading both): React, TypeScript, TanStack Start/Router/Query, Vite, Tailwind, Vitest on the frontend; FastAPI, Pydantic, SQLAlchemy, SQLite, pytest, `uv` on the backend. No technology is listed that is not in those files
+- [ ] A short architecture section (a few sentences or a small diagram in text) says: the browser calls `/api`, the Vite dev server proxies it to the backend on port 8000, all frontend data access goes through the `VocabService` layer (`frontend/src/services`), and scheduling rules live in the backend (`backend/app/services/scheduling.py`). Each path named in it exists
+
+### Quick start (fresh clone)
+
+- [ ] Prerequisites are listed: GNU make, `uv` (with a link or pointer to `backend/README.md` Setup), Node.js with npm. Python is not listed as a prerequisite unless `uv` cannot fetch it (it downloads the version in `backend/.python-version`; the README says so or says nothing)
+- [ ] The README documents the Makefile commands `make help`, `make install`, `make run`, `make run-backend`, `make run-frontend`, `make test`, `make lint` and `make build`, each with a one-line description that matches `make help`. Each one is run exactly as written, from the root of a fresh `git clone` in an empty folder (after `make install` for the others), and works: `make install` exits 0; `make run` makes http://localhost:8080 load and `curl -s localhost:8080/api/dashboard` return JSON, and Ctrl-C stops both servers; `make run-backend` serves http://localhost:8000/docs; `make run-frontend` answers on port 8080; `make test`, `make lint` and `make build` exit 0. The README says which ports are fixed (8000 and 8080, decided in T23)
+- [ ] It tells the reader to open http://localhost:8080 and says the database starts empty (no seed data, decision D4), and where the file is (`backend/data/vocabkasten.db`)
+- [ ] The README does not tell the reader to run `npm i`, `npm run dev` or `bun` for the normal path; `npm` is named as the only frontend package manager
+
+### Environment variables
+
+- [ ] Every environment variable the code reads is listed with its default and meaning, and nothing else. Checked with `grep -rn "environ\|import.meta.env" backend/app frontend/src`: backend `VOCABKASTEN_DATABASE_URL` (default `sqlite:///data/vocabkasten.db`, relative to `backend/`) and `VOCABKASTEN_CORS_ORIGINS` (default `http://localhost:8080`), both as in `backend/app/config.py`; frontend `VITE_API_BASE_URL` (default: the relative `/api` through the dev proxy; override example `http://localhost:8000/api`, as in `frontend/src/services/http.ts`). The removed `VOCABKASTEN_DATABASE_PATH` is mentioned at most as "removed, rejected at startup". If a new variable has been added by the time the work starts, it is added too. The README may link to `backend/README.md` Configuration for the long description, but the table of names and defaults is in the README itself
+- [ ] The dev proxy is documented: in dev the browser calls `/api` on port 8080 and Vite forwards it to `http://localhost:8000` (set in `frontend/vite.config.ts`). This closes the item moved to T16 from #12
+- [ ] One documented override is run and works: for example `VOCABKASTEN_DATABASE_URL=sqlite:////tmp/x.db make run-backend` creates that file after the first request
+
+### Data and API
+
+- [ ] The delete cascade is stated in plain words in the README: deleting a vocabulary entry also deletes all of its review history (spec §6.3), the app asks for confirmation first, and the history is not kept afterwards. The README names the test that covers it (`test_deleting_an_entry_deletes_its_review_events` in `backend/tests/test_entries.py`, which exists)
+- [ ] An API section links to `openapi.yaml` (as the contract), says where the interactive docs are while the backend runs (http://localhost:8000/docs) and lists the resources in a short table (entries, reviews and the review queue, review events, dashboard) with routes that exist in `openapi.yaml`. It says the contract is checked against the generated FastAPI schema by a test
+- [ ] Links to `_docs/spec.md` and `openapi.yaml` work (relative links that resolve on GitHub, and the files exist)
+
+### Testing
+
+- [ ] A testing section gives the commands for every suite that exists and each works as written: `make test` (both), `cd backend && uv run pytest`, `cd frontend && npm test`, and `make lint` (ESLint and `tsc --noEmit`). It describes the approach in a few sentences and names what is tested: backend unit tests for the scheduling rules with a fixed clock, API integration tests against a temporary SQLite file per test, the contract test (`backend/tests/test_contract.py`, `openapi.yaml` against the generated schema), the delete cascade, and frontend Vitest tests of the HTTP client and the components. It links to `_docs/testing-standards.md`. It does not state test counts or coverage percentages
+- [ ] It says there are no end-to-end browser tests and no CI yet (see Status)
+
+### How it is built
+
+- [ ] A "How this project is built" section explains, accurately and in a short passage: the specification came first (`_docs/spec.md`), work was split into a prioritized backlog of GitHub issues (`_docs/tasks.md`), each issue is groomed with acceptance criteria before any code is written, one issue at a time on its own branch and pull request, using three roles run as AI agents (PM, Engineer, QA) whose instructions are in `_docs/team/` and whose process is in `_docs/process.md`. QA only gives PASS or FAIL against the acceptance criteria. The owner reviews and merges every pull request. Links to `_docs/process.md`, `_docs/team/pm.md`, `_docs/team/software-engineer.md` and `_docs/team/qa-engineer.md` all resolve. It says plainly that Claude Code was used for the agents (no vague "AI-powered" wording), and it does not claim the workflow was used for work that was done another way: the first version of the frontend was generated with Lovable (see the Lovable criterion below)
+- [ ] The Lovable history is stated once, factually and briefly: the first frontend prototype was generated with Lovable, and development moved to Claude Code (owner decision, 2026-11-07), so Lovable is no longer used. If the owner would rather not mention it, that is open question 3, and then the README is silent on it
+
+### Known limits, status and roadmap
+
+- [ ] A "Known limits" section lists, each as a plain statement: no authentication or user accounts (one learner, anyone who can reach the API can read and change all data); SQLite only, one file, no migrations (tables are created at startup and a schema change means deleting the file, decision D2); no deployment (it runs on a laptop with the two dev servers, no Docker, no hosting); the dashboard week is the calendar week Monday to Sunday in the browser's time zone; no import of existing words. Each statement is true of the repo at the time
+- [ ] A "Status and roadmap" section is honest and dated: it says the MVP is implemented end to end (frontend on the real backend, all endpoints in `openapi.yaml` exist) and says which MVP items from spec §4 are not done: automated end-to-end tests (T14) and GitHub Actions CI (T04), both deferred. It lists a few next steps taken from the follow-ups in `_docs/tasks.md` (for example importing words, migrations, a personal production setup) and links to `_docs/tasks.md` rather than copying the list. The word "production-ready" does not appear
+- [ ] The README makes no claim about CI, Docker, cloud deployment, badges, authentication, AI-generated content, a live demo URL or a licence, none of which exist. No CI badge, no "Deployed at" link. (If a licence is wanted, that is open question 4, not part of this task)
+- [ ] A `grep -in "lovable" README.md` finds only the single factual line allowed above
+
+### Other docs in scope
+
+- [ ] `frontend/README.md` no longer describes Lovable as the way to develop the project: the "Build with Lovable" section, the Lovable project link and the `npm i` / `npm run dev` clone instructions are gone. It becomes a short frontend README (what it is, the commands `npm ci`, `npm run dev`, `npm test`, `npm run lint`, `npm run build`, the structure of `src/` and the `VITE_API_BASE_URL` variable) that points to the root README for the full set-up. It no longer says "create a vocabulary saving and review application" or that the app runs on a mock. `grep -in lovable frontend/README.md` finds nothing
+- [ ] `backend/README.md` is checked for stale facts only (commands, variables, paths, the test file list, the test commands). The PM's check on 2026-11-13: it has no Lovable text, and its variables, commands and file list matched the code. Anything found stale is fixed; if nothing is stale, the file is not changed
+- [ ] `frontend/AGENTS.md` is not edited by this task. Its `LOVABLE:BEGIN/END` block is removed by #13 (T15), whose first criterion covers exactly that and keeps the architecture notes. The `@lovable.dev/vite-tanstack-config` build dependency stays (F1). If #13 is not merged when this task is checked, the README is unaffected, because it does not rely on `frontend/AGENTS.md`
+
+### Final check
+
+- [ ] Every relative link in `README.md` and `frontend/README.md` resolves to an existing file or anchor (checked by following each one, for example in the GitHub preview or with a link checker run once)
+- [ ] The Engineer runs the quick-start in a fresh `git clone` into an empty folder and notes in the PR which commands were run and their results. QA repeats the Makefile commands and the environment-variable check independently
 
 ## Out of scope
 
-- Deployment guides, excluded by spec §10
-- Documenting CI and Playwright, added with T04 and T14
+- Deployment guides, excluded by spec §10; a personal production setup is F11
+- Documenting CI and Playwright, added with T04 and T14; the README says only that they do not exist yet
+- Removing `frontend/AGENTS.md` Lovable text and the `reportLovableError`/meta leftovers: #13 (T15)
+- Adding a licence, CI badges, a live demo or a CV page
+- Producing the screenshot or GIF: owner task (open question 1)
+- Changing the Makefile, application code, tests or `openapi.yaml`. If the README work finds a command that does not work, report it on the issue as a follow-up instead of changing code in this task
 
 ## Constraints
 
-- Stay inside `README.md` and `frontend/README.md`
+- Stay inside `README.md` and `frontend/README.md`, and `backend/README.md` only to correct stale facts. `_docs/tasks.md` is updated by the PM, not by the Engineer
+- Write in plain English, short sentences, no marketing words, no emoji. Facts over adjectives: say what exists
+- Take command names and defaults from the Makefile and the code, not from memory; do not copy numbers (tests, endpoints) that will go stale
 - Run every documented command before finishing
+- Expected effort: 45 to 60 minutes, including the fresh-clone run
+
+## Open questions for the owner
+
+1. Screenshot or GIF: please provide one (the review flow is the most telling) as `docs/images/...` or similar, or say it may be skipped. Until then the README carries the `TODO(owner)` comment from the criteria. Adding the file touches a folder outside the allowed files, so this is done by the owner or approved in the issue.
+2. Name and tagline: the repo and spec say VocabKasten, `frontend/README.md` says "Vocab Voyage". This task assumes VocabKasten everywhere. Is that right, and should the README carry a one-line tagline you choose?
+3. Should the README mention that the first frontend prototype came from Lovable? This task assumes one factual line, because it is true and explains the history. Say if you would rather leave it out.
+4. Add a licence, and if so which? This task assumes none and does not mention one.
+5. Should the README name the AI tooling explicitly (Claude Code, agent roles PM/Engineer/QA)? This task assumes yes, because the workflow is part of what the portfolio shows.
+6. Should the README include the owner's name or a "built by" line for the CV? This task assumes no.
 
 ### T17: Keep search results stable while typing ([#15](https://github.com/tingxuanwu/vocab-kasten/issues/15))
 
@@ -1851,13 +1918,15 @@ A `Makefile` at the repository root gives one command each to install, run, test
 - Expected effort: 30 to 45 minutes, including the by-hand checks. The recipe for `run` is the only fiddly part
 - Follow `_docs/testing-standards.md` where it applies. A Makefile has no automated test here; the checks above are done by hand and noted on the issue
 
-## Open questions for the owner
+## Decided questions
 
-1. Should `make lint` also cover the backend? Nothing lints Python today (no `ruff` or similar), so this task only lints the frontend and type-checks it. Adding `ruff` would be a new dependency and a separate task. This task assumes no.
-2. Should `make run` serve on the fixed ports 8000 and 8080, as assumed here, or allow `make run BACKEND_PORT=8001`? The Vite proxy target is fixed to port 8000 in the config, so changing the backend port would also need a frontend change. This task assumes fixed ports.
-3. `make test` runs backend and frontend tests one after the other, not in parallel, so the output is readable. OK, or should it be parallel? This task assumes one after the other.
-4. Should `make build` also run `make lint` and `make test` first? This task assumes no: each target does one thing.
-5. Should `make install` use `npm ci` (exact lockfile versions, deletes `node_modules` first, slower) as stated, or `npm install` (faster, may change `package-lock.json`)? This task assumes `npm ci`.
+Decided by the owner on 2026-11-13. The task's assumptions stand:
+
+1. `make lint` covers the frontend only (lint and type check). No Python linter.
+2. Fixed ports 8000 and 8080, no `BACKEND_PORT` override.
+3. `make test` runs the backend and frontend tests one after the other.
+4. `make build` only builds, without running lint or tests first.
+5. `make install` uses `npm ci`.
 
 ## 5. GitHub Issues
 
