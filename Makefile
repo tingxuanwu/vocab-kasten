@@ -1,0 +1,58 @@
+# Needs GNU make and a POSIX shell. Run every target from the repo root, or
+# from anywhere with `make -C /path/to/repo <target>`.
+# Tools: uv (backend) and npm (frontend). `make install` checks that both exist.
+
+.DEFAULT_GOAL := help
+.PHONY: help install run-backend run-frontend run test lint build
+
+ROOT := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
+BACKEND := $(ROOT)backend
+FRONTEND := $(ROOT)frontend
+
+help: ## Show this list of targets
+	@grep -E '^[a-z-]+:.*## ' $(firstword $(MAKEFILE_LIST)) | \
+		awk -F ':.*## ' '{ printf "  make %-14s %s\n", $$1, $$2 }'
+
+install: ## Install backend (uv sync) and frontend (npm ci) dependencies
+	@missing=0; \
+	command -v uv >/dev/null 2>&1 || { echo "Missing tool: uv. Install it as described in backend/README.md (Setup)."; missing=1; }; \
+	command -v npm >/dev/null 2>&1 || { echo "Missing tool: npm. Install Node.js (https://nodejs.org), which includes npm."; missing=1; }; \
+	[ $$missing -eq 0 ] || exit 1
+	cd "$(BACKEND)" && uv sync
+	cd "$(FRONTEND)" && npm ci
+
+run-backend: ## Start the API on http://localhost:8000
+	cd "$(BACKEND)" && uv run uvicorn app.main:app --port 8000
+
+run-frontend: ## Start the dev server on http://localhost:8080 (proxies /api to port 8000)
+	cd "$(FRONTEND)" && npm run dev
+
+# Both servers are background jobs of one shell. On INT, TERM or EXIT the shell
+# sends TERM to every process below each job, deepest first, because npm does not
+# pass the signal on to vite (killing only npm leaves vite running), then waits.
+run: ## Start backend and frontend together; Ctrl-C stops both
+	@alive() { s=$$(ps -o stat= -p "$$1" 2>/dev/null); [ -n "$$s" ] && [ "$${s#Z}" = "$$s" ]; }; \
+	killtree() { for c in $$(pgrep -P "$$1" 2>/dev/null); do killtree "$$c"; done; kill -TERM "$$1" 2>/dev/null; }; \
+	stop() { trap '' INT TERM EXIT; killtree $$bpid; killtree $$fpid; wait; }; \
+	trap 'stop; exit 130' INT TERM; \
+	trap 'stop' EXIT; \
+	(cd "$(BACKEND)" && exec uv run uvicorn app.main:app --port 8000) & bpid=$$!; \
+	(cd "$(FRONTEND)" && exec npm run dev) & fpid=$$!; \
+	while alive $$bpid && alive $$fpid; do sleep 1; done; \
+	echo "A server stopped, stopping the other one." >&2; \
+	exit 1
+
+test: ## Run backend tests (pytest), then frontend tests (vitest); fail if either fails
+	@rc=0; \
+	(cd "$(BACKEND)" && uv run pytest) || rc=1; \
+	(cd "$(FRONTEND)" && npm test) || rc=1; \
+	exit $$rc
+
+lint: ## Run frontend lint (eslint), then the type check (tsc); fail if either fails
+	@rc=0; \
+	(cd "$(FRONTEND)" && npm run lint) || rc=1; \
+	(cd "$(FRONTEND)" && npx tsc --noEmit) || rc=1; \
+	exit $$rc
+
+build: ## Build the frontend
+	cd "$(FRONTEND)" && npm run build
