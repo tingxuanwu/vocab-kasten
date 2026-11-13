@@ -15,7 +15,7 @@ Update this table when an issue changes what exists. It replaces the status tabl
 | Frontend tooling | Vitest tests pass. `npx tsc --noEmit` passes. `npm run lint` exits 0 (7 `react-refresh` warnings remain). `npm` is the package manager; only `package-lock.json` exists (#11) |
 | Backend | FastAPI, SQLAlchemy, SQLite, pytest, managed with `uv`. Done: skeleton (#2), models and schemas (#3), scheduling (#4), database URL (#19), entries create/get/list/search (#5), update/delete (#6), interval constraints (#21), review queue, submission and events (#7), dashboard (#8). All MVP endpoints in `openapi.yaml` exist |
 | Integration | HTTP client `createHttpService` and the Vite dev proxy for `/api` to port 8000 done (#9). The app runs on the backend: every page reads and writes through the HTTP client, queries retry once for temporary failures, and pages show their errors when the backend is down (#10) |
-| Contract test | Not started (#12) |
+| Contract test | Groomed, not started (#12) |
 | End-to-end tests | Not started (T14, deferred). Playwright isn't installed |
 | CI | Not started (T04, deferred). No `.github/` folder |
 | Docs | `_docs/` is current. No root README yet (#14). `frontend/AGENTS.md` and `frontend/README.md` still describe Lovable (#13, #14) |
@@ -1156,29 +1156,72 @@ Docs
 
 ### T11: Contract test against `openapi.yaml` ([#12](https://github.com/tingxuanwu/vocab-kasten/issues/12))
 
-**Priority:** P1. **Depends on:** T07–T10, D3.
+**Priority:** P1. **Depends on:** T07–T10 (#5–#8, all merged), D3. Nothing else: the contract already includes #21's interval minimums and #7's `entry_id` rule. Re-groomed 2026-11-13 against the finished backend.
 
 ## Goal
 
-A test fails whenever the running API and `openapi.yaml` stop matching.
+One pytest file, `backend/tests/test_contract.py`, fails whenever `openapi.yaml` and the schema the running app serves at `GET /openapi.json` (FastAPI's generated schema, fetched through the `client` fixture) stop matching in a way that changes what a client sends or receives. `openapi.yaml` is the source of truth (D3): when they differ, the code is fixed, not the contract, unless the owner decides otherwise.
+
+**What is compared**, per operation (an operation is a method plus a path; the `servers` URL path `/api` is prepended to every `openapi.yaml` path, because FastAPI's paths already include it):
+
+- The set of paths and methods, and each `operationId`
+- Parameters (name, location, `required`), including the path-level `EntryId` parameter that `openapi.yaml` shares by `$ref`
+- The request body: whether it is required, and its `application/json` schema
+- The set of response status codes, and for each success response (2xx) whether it has a body and the `application/json` schema of that body. 204 has no body on both sides
+- Schemas are compared after resolving every `$ref` (compare the resolved structure, not component names, so renaming a component alone does not fail). Per schema: `type`, `format`, `enum`, `required` (as a set), `properties` (each recursively), `items`, `minimum`, `maximum`, `minLength`, `maxLength`, `pattern`, `minItems`, `maxItems`, `default`
+
+**What is ignored** (each has a reason; the test names them in a comment):
+
+- `info`, `servers`, `tags`, `security`, `summary`, `description`, `title`, `example(s)`, and the order of anything
+- Nullable spelling: `type: [string, 'null']` in `openapi.yaml` equals `anyOf: [{type: string}, {type: 'null'}]` in the generated schema. Both reduce to "type string, nullable". For an optional query parameter (`search`, `entry_id`) FastAPI writes `anyOf` with `null` while `openapi.yaml` writes a plain string: the nullable flag is ignored on parameters
+- `additionalProperties: true` on `EntryInput` in `openapi.yaml` versus no `additionalProperties` in the generated schema: absent means true, so no difference
+- 422 responses. FastAPI adds one to every operation with a path or query parameter or a body, including `GET` and `DELETE /entries/{id}`, which never return 422 (see F9 and #6's notes). `HTTPValidationError` also differs from FastAPI's `ValidationError` (`required`, extra `input` and `ctx`). Rule: ignore 422 on the generated side; a 422 that `openapi.yaml` declares must exist in the generated schema, and its body is not compared
+- Error response bodies (404 and 409): see the open question below. Compare only that the status codes exist
+
+## Differences found today (2026-11-13)
+
+Compared with a throwaway script, before any normalization the two files differ only in the ways above. After normalization the comparison of paths, parameters, request bodies, success responses and every schema in the table finds **no meaningful difference**; the test should pass on the first run with no change to `openapi.yaml` or the app. If the Engineer finds a real difference the groomer missed, resolve it per D3 (code follows `openapi.yaml`); anything that needs a change to `backend/app/` or to the contract goes to the owner as a question on the issue, not decided in this task.
+
+One real gap, left as an owner question: `openapi.yaml` declares the 404 and 409 bodies as `Error` (`{detail: string}`), but the routes declare these responses with only a description (`responses={404: {"description": ...}}`), so FastAPI's schema has no body schema for them. The runtime body is right (API tests assert it); only the declaration is missing. Closing it needs `model=Error` on the routes' `responses` and an `Error` class in `app/schemas/`: a backend change.
 
 ## Acceptance criteria
 
-- [ ] A pytest test compares `openapi.yaml` with FastAPI's generated schema
-- [ ] Removing or renaming an endpoint in either makes it fail
-- [ ] Changing a success status code in either makes it fail
-- [ ] Removing or renaming a request or response field in either makes it fail
-- [ ] Changing whether a field is required makes it fail
-- [ ] The test passes on the finished API
+- [ ] `backend/tests/test_contract.py` exists and passes on the current repo with `uv run pytest`, with no skipped test and no change to `openapi.yaml`, `backend/app/` or `pyproject.toml`
+- [ ] The test compares `openapi.yaml` with the schema from `client.get("/openapi.json")` on exactly the points in "What is compared", and ignores exactly the points in "What is ignored"
+- [ ] A failure names the operation and the difference in plain words, for example `PUT /api/entries/{id}: 200 response schema: property "meaning" is missing in the generated schema`. A bare `assert a == b` of two big dicts does not count
+- [ ] The comparison is a function that takes two parsed schemas and returns a list of differences, so tests can feed it altered copies. The main test asserts the list is empty for the real pair
+- [ ] Mutation tests in the same file apply each change below to a deep copy, to the `openapi.yaml` side and to the generated side in turn, and assert that the comparison reports a difference naming the changed item:
+  - [ ] An endpoint removed (a path, and one method of a path that has several)
+  - [ ] An endpoint renamed (`/review-queue` becomes `/review-queues`)
+  - [ ] A success status code changed (`POST /entries` 201 becomes 200; `DELETE /entries/{id}` 204 becomes 200)
+  - [ ] A request field removed, and one renamed (`EntryInput.term`)
+  - [ ] A response field removed, and one renamed (`VocabularyEntry.interval_days`), including a field of a nested schema (`DashboardStats.weekly_activity` items: `DailyActivity.count`)
+  - [ ] A field moved into or out of `required` (`VocabularyEntry.meaning`; `EntryInput.term`)
+  - [ ] A field's type changed (`consecutive_remembered` from integer to string) and a limit changed (`EntryInput.term` `maxLength` 100 becomes 99)
+  - [ ] A parameter removed or made required (`GET /dashboard` `timezone`)
+- [ ] Ignored differences do not fail: the same mutation helper turns `type: [string, 'null']` into the `anyOf` form (and back), adds a 422 response to `GET /entries/{id}` on the generated side, and changes a `description`, `summary` and `example` on both sides. The comparison reports nothing
+- [ ] Demonstrated by hand once, then reverted, and noted in the issue comment: remove a field from a Pydantic response class and rename a path in `openapi.yaml`, run `uv run pytest backend/tests/test_contract.py`, see the failure message, revert both (`git status` clean)
+- [ ] `_docs/testing-standards.md` is updated: the §0 table row and the §3 "Contract test" row (currently `backend/tests/contract/`) move from [Planned] to [Exists] with the real path `backend/tests/test_contract.py` (the folder is flat, §5); the backend file lists in §2 and §5 name the new file; the §12 gate row keeps its place (CI is T04 and does not exist yet) and notes that until then the test runs as part of `uv run pytest` (§11). `_docs/tasks.md` §1 "Contract test" and `backend/README.md`'s tests list are updated to match
 
 ## Out of scope
 
 - Generating frontend types from the schema, because `types.ts` is small enough to maintain by hand
+- Checking runtime behavior, such as the body of a real 404 or the repeated `?timezone=` case from F9. API tests cover it; this test compares declarations
+- Declaring the `Error` body on 404 and 409 in the generated schema: needs a backend change, so it waits for the owner's answer (open question). Tracked as the owner question below; file a follow-up issue if the owner says yes
+- Running the test in CI: T04 is deferred. The test is part of `uv run pytest`
 
 ## Constraints
 
-- Stay inside `backend/tests/`
-- Ignore representation differences that do not change meaning, such as how nullable types are written, and FastAPI's automatically added 422 responses
+- Files: `backend/tests/test_contract.py` (new), plus the doc edits in the last criterion. No change to `backend/app/`, `openapi.yaml`, `backend/pyproject.toml` or `uv.lock`
+- No new dependency. Read `openapi.yaml` with PyYAML, as `tests/test_schemas.py` already does (`yaml.safe_load`; PyYAML arrives with `uvicorn[standard]`). Do not add a schema-diff or OpenAPI library; resolve `$ref` with a small local function (all refs in both files are local `#/components/...`)
+- Find `openapi.yaml` from the test file's location (`Path(__file__).resolve().parents[2] / "openapi.yaml"`), not from the working directory
+- Use the `client` fixture, so the app is the real one on a temporary database. Do not import the module-level `app`
+- Tests are flat in `backend/tests/` and follow `_docs/testing-standards.md` (§5 naming). Scope is about one hour: one comparison function (about 100 lines) and the mutation tests. Do not extend it to error body schemas or runtime responses
+- Ignore representation differences that do not change meaning, as listed above
+
+## Open questions for the owner
+
+1. 404 and 409 bodies: should the generated schema declare the `Error` body (`responses={404: {"model": Error}}`, a small backend change, which would let the contract test compare these bodies too), or is a status-code check enough? This task assumes status codes only.
 
 ### T12: Frontend HTTP client ([#9](https://github.com/tingxuanwu/vocab-kasten/issues/9))
 
