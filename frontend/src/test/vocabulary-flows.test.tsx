@@ -17,11 +17,21 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
   };
 });
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); navigate.mockReset(); });
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  navigate.mockReset();
+});
 
 function mount(component: unknown) {
   const Page = component as ComponentType;
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Page /></QueryClientProvider>);
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <Page />
+    </QueryClientProvider>,
+  );
 }
 
 describe("vocabulary flows", () => {
@@ -32,7 +42,9 @@ describe("vocabulary flows", () => {
     vi.spyOn(services, "getEntry").mockImplementation(svc.getEntry);
     vi.spyOn(services, "updateEntry").mockImplementation(svc.updateEntry);
     mount(EntryRoute.options.component);
-    fireEvent.change(await screen.findByLabelText("Meaning (English)"), { target: { value: "home" } });
+    fireEvent.change(await screen.findByLabelText("Meaning (English)"), {
+      target: { value: "home" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/vocabulary" }));
     expect((await svc.getEntry(entry.id))?.meaning).toBe("home");
