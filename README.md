@@ -1,0 +1,126 @@
+# VocabKasten
+
+A personal vocabulary notebook for people learning German: save a word the moment you meet it, add the meaning later, and review it with simple spaced repetition.
+
+VocabKasten is a web app with a React frontend and a FastAPI backend that stores everything in a local SQLite file.
+
+## What it does
+
+The core idea is frictionless capture: you can save a German word or phrase without knowing its meaning yet and complete the entry later. It is for anyone learning German. The interface and the meanings are in English.
+
+- Capture German words and phrases by typing or pasting. An entry without a meaning is kept as incomplete.
+- Add or edit an English meaning and optional learning details later.
+- Browse, search, edit and delete entries.
+- Review flashcards for entries that have a meaning, answering **Again** or **Remembered**. A rule-based spaced-repetition schedule decides when each entry is due next.
+- See a weekly dashboard with your review activity.
+
+Not part of the MVP (see [`_docs/spec.md`](_docs/spec.md), section 4): AI-generated meanings or examples, user accounts and authentication, other interface languages, audio features, browser extensions, reminders, and Docker or cloud deployment.
+
+## Tech stack
+
+- Frontend: React, TypeScript, TanStack Start, Router and Query, Vite, Tailwind CSS, Vitest. Package manager: npm.
+- Backend: Python, FastAPI, Pydantic, SQLAlchemy, SQLite, pytest. Dependencies are managed with [uv](https://docs.astral.sh/uv/).
+
+## Architecture
+
+The browser calls `/api` on the frontend dev server (port 8080), and the Vite dev server forwards those requests to the backend on port 8000 (`frontend/vite.config.ts`). All frontend data access goes through the `VocabService` interface in [`frontend/src/services`](frontend/src/services), implemented by an HTTP client. The scheduling rules (intervals and due dates) live in the backend, in [`backend/app/services/scheduling.py`](backend/app/services/scheduling.py).
+
+```
+browser -> :8080 (Vite dev server) --/api--> :8000 (FastAPI) -> SQLite file
+```
+
+## Quick start
+
+Prerequisites:
+
+- GNU make
+- [uv](https://docs.astral.sh/uv/); see the Setup section of [`backend/README.md`](backend/README.md) for how to install it. uv downloads the Python version the backend needs (`backend/.python-version`).
+- Node.js with npm
+
+From the repository root:
+
+```sh
+make install
+make run
+```
+
+Then open http://localhost:8080. The database starts empty (there is no seed data) and is created at `backend/data/vocabkasten.db` when the backend starts. Press Ctrl-C to stop both servers.
+
+The ports are fixed: the backend uses 8000 and the frontend uses 8080.
+
+| Command | What it does |
+| --- | --- |
+| `make help` | Show this list of targets |
+| `make install` | Install backend (uv sync) and frontend (npm ci) dependencies |
+| `make run` | Start backend and frontend together; Ctrl-C stops both |
+| `make run-backend` | Start the API on http://localhost:8000 |
+| `make run-frontend` | Start the dev server on http://localhost:8080 (proxies /api to port 8000) |
+| `make test` | Run backend tests (pytest), then frontend tests (vitest); fail if either fails |
+| `make lint` | Run frontend lint (eslint), then the type check (tsc); fail if either fails |
+| `make build` | Build the frontend |
+
+## Configuration
+
+Environment variables the code reads, and nothing else:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `VOCABKASTEN_DATABASE_URL` | `sqlite:///data/vocabkasten.db` (relative to `backend/`) | Backend. SQLAlchemy database URL; only SQLite is supported. |
+| `VOCABKASTEN_CORS_ORIGINS` | `http://localhost:8080` | Backend. Comma-separated list of browser origins allowed to call the API. |
+| `VITE_API_BASE_URL` | `/api` (through the dev proxy) | Frontend. Base URL of the API, for example `http://localhost:8000/api`. |
+
+The old `VOCABKASTEN_DATABASE_PATH` was removed and is rejected at startup. For the full description of the backend variables, see the Configuration section of [`backend/README.md`](backend/README.md).
+
+For example, to use another database file:
+
+```sh
+VOCABKASTEN_DATABASE_URL=sqlite:////tmp/x.db make run-backend
+```
+
+## API
+
+[`openapi.yaml`](openapi.yaml) is the API contract. While the backend runs, interactive documentation is at http://localhost:8000/docs. A backend test (`backend/tests/test_contract.py`) checks the contract against the schema FastAPI generates.
+
+| Resource | Routes |
+| --- | --- |
+| Entries | `/api/entries`, `/api/entries/{id}` |
+| Reviews | `/api/entries/{id}/reviews`, `/api/review-queue` |
+| Review events | `/api/review-events` |
+| Dashboard | `/api/dashboard` |
+
+Deleting an entry also deletes all of its review history. The app asks for confirmation first, and the history is not kept afterwards ([`_docs/spec.md`](_docs/spec.md), section 6.3). The test `test_deleting_an_entry_deletes_its_review_events` in `backend/tests/test_entries.py` covers it.
+
+## Testing
+
+```sh
+make test                      # backend and frontend
+cd backend && uv run pytest    # backend only
+cd frontend && npm test        # frontend only
+make lint                      # ESLint and tsc --noEmit
+```
+
+The backend has unit tests for the scheduling rules with a fixed clock, API integration tests that each use their own temporary SQLite file, a contract test that compares `openapi.yaml` with the generated schema, and a test of the delete cascade. The frontend has Vitest tests of the HTTP client and the components. The testing standards are in [`_docs/testing-standards.md`](_docs/testing-standards.md).
+
+There are no end-to-end browser tests and no CI yet (see Status and roadmap).
+
+## How this project is built
+
+The specification came first ([`_docs/spec.md`](_docs/spec.md)). The work was split into a prioritized backlog of GitHub issues ([`_docs/tasks.md`](_docs/tasks.md)). Each issue is groomed with acceptance criteria before any code is written, then built one issue at a time on its own branch and pull request.
+
+Three roles, run as AI agents with Claude Code, do the work: a PM who grooms and prioritizes ([`_docs/team/pm.md`](_docs/team/pm.md)), an Engineer who implements ([`_docs/team/software-engineer.md`](_docs/team/software-engineer.md)), and QA who checks the result against the acceptance criteria and only answers PASS or FAIL ([`_docs/team/qa-engineer.md`](_docs/team/qa-engineer.md)). The process is described in [`_docs/process.md`](_docs/process.md). The owner reviews and merges every pull request.
+
+The first frontend prototype was generated with Lovable; development then moved to Claude Code, and the workflow above applies to the work after that.
+
+## Known limits
+
+- No authentication or user accounts: there is one learner, and anyone who can reach the API can read and change all data.
+- SQLite only, in one file, with no migrations. Tables are created at startup, so a schema change means deleting the file.
+- No deployment: it runs on a laptop with the two dev servers. There is no Docker and no hosting.
+- The dashboard week is the calendar week, Monday to Sunday, in the browser's time zone.
+- There is no import of existing words.
+
+## Status and roadmap
+
+As of 2026-11-13 the MVP is implemented end to end: the frontend runs on the real backend, and every endpoint in `openapi.yaml` exists. Two MVP items from the spec are not done yet and are deferred: automated end-to-end tests and GitHub Actions CI.
+
+Possible next steps include importing words, database migrations, and a personal production setup. The full backlog and follow-ups are in [`_docs/tasks.md`](_docs/tasks.md).
