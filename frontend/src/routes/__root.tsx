@@ -84,9 +84,15 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "VocabKasten — German vocabulary notebook" },
-      { name: "description", content: "Collect German words and review them with simple spaced repetition." },
+      {
+        name: "description",
+        content: "Collect German words and review them with simple spaced repetition.",
+      },
       { property: "og:title", content: "VocabKasten" },
-      { property: "og:description", content: "Collect German words and review them with simple spaced repetition." },
+      {
+        property: "og:description",
+        content: "Collect German words and review them with simple spaced repetition.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:site", content: "@Lovable" },

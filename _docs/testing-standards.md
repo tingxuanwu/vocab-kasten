@@ -22,7 +22,7 @@ Use only what is listed as installed. Installing anything else needs an issue th
 
 | Area | Installed and used **[Exists]** | Not installed |
 | --- | --- | --- |
-| Frontend | Vitest 4 with jsdom, React Testing Library, `@testing-library/jest-dom`. Config in `frontend/vitest.config.ts` (includes `src/**/*.{test,spec}.{ts,tsx}`); `frontend/src/test/setup.ts` stubs `window.scrollTo` and `window.matchMedia` and blocks real network requests (§7). Type check with `npx tsc --noEmit` (no npm script). ESLint with Prettier (`npm run lint`, failing until T01, #11) | |
+| Frontend | Vitest 4 with jsdom, React Testing Library, `@testing-library/jest-dom`. Config in `frontend/vitest.config.ts` (includes `src/**/*.{test,spec}.{ts,tsx}`); `frontend/src/test/setup.ts` stubs `window.scrollTo` and `window.matchMedia` and blocks real network requests (§7). Type check with `npx tsc --noEmit` (no npm script). ESLint with Prettier (`npm run lint`, exits 0; warnings allowed) | |
 | Backend | pytest, FastAPI's `TestClient` (`httpx`), SQLite, `tzdata`. `uv` manages dependencies (see `backend/README.md` Setup) | |
 | Contract test | | **[Planned]** T11 (#12): `openapi.yaml` checked against FastAPI's generated schema |
 | End-to-end | | **[Planned]** T14: Playwright isn't installed in the project (no npm or Python package). Chromium binaries in `~/.cache/ms-playwright` come from other Codespace tooling, not from this repo |
@@ -356,7 +356,7 @@ The MVP is a single-user app with no auth or secrets, so the risks are mostly in
 | One file | `npx vitest run src/test/review-queue.test.tsx` |
 | One test by name | `npx vitest run -t "keeps the same card on screen"` |
 | Type check | `npx tsc --noEmit` (**[Proposed]** add `"typecheck": "tsc --noEmit"` to `package.json` in T01 or T04) |
-| Lint | `npm run lint` (fails until T01 is done) |
+| Lint | `npm run lint` |
 | Build | `npm run build` |
 
 ### Backend [Exists] (run from `backend/`)
@@ -410,7 +410,7 @@ A task's testing is done when all of these are true:
 - [ ] The relevant edge cases from §8.2 are tested, or noted as not applicable.
 - [ ] No business rule from §8.1 that the task touches has lost coverage.
 - [ ] Tests are deterministic: injected clock, isolated data, no sleeps, mocks restored.
-- [ ] The full suites for the parts touched pass locally (`npm test`, `uv run pytest`), and lint and type checks pass once T01 is done.
+- [ ] The full suites for the parts touched pass locally (`npm test`, `uv run pytest`), and lint and type checks pass.
 - [ ] The issue comment lists the commands run and their results.
 - [ ] This document is updated if the task introduces a new test layer, tool or convention.
 
