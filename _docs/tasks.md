@@ -168,7 +168,7 @@ The frontend has one package manager and a clean lint run, so CI can enforce bot
 - [ ] `frontend/` contains `package-lock.json`, and no longer contains `bun.lock` or `bunfig.toml`
 - [ ] `npm ci` succeeds in a fresh clone
 - [ ] `npm run lint` exits with 0 and reports no errors
-- [ ] `npm test` still reports 16 passing tests
+- [ ] `npm test` passes with no tests removed (currently 150 tests in 10 files)
 - [ ] `npm run build` still succeeds
 - [ ] The formatting changes are in their own commit, with no behavior changes
 
