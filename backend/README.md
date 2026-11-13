@@ -83,6 +83,7 @@ tests/
   test_models.py   tables, constraints (incl. interval and count checks), cascade deletes, text and timestamps
   test_schemas.py  validation, JSON output and the match with openapi.yaml
   test_scheduling.py  scheduling rules with a fixed `now`, no database
+  test_contract.py  openapi.yaml against the schema FastAPI generates, with mutation tests that prove differences are reported
 ```
 
 ## Data model notes

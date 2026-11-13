@@ -15,7 +15,7 @@ Update this table when an issue changes what exists. It replaces the status tabl
 | Frontend tooling | Vitest tests pass. `npx tsc --noEmit` passes. `npm run lint` exits 0 (7 `react-refresh` warnings remain). `npm` is the package manager; only `package-lock.json` exists (#11) |
 | Backend | FastAPI, SQLAlchemy, SQLite, pytest, managed with `uv`. Done: skeleton (#2), models and schemas (#3), scheduling (#4), database URL (#19), entries create/get/list/search (#5), update/delete (#6), interval constraints (#21), review queue, submission and events (#7), dashboard (#8). All MVP endpoints in `openapi.yaml` exist |
 | Integration | HTTP client `createHttpService` and the Vite dev proxy for `/api` to port 8000 done (#9). The app runs on the backend: every page reads and writes through the HTTP client, queries retry once for temporary failures, and pages show their errors when the backend is down (#10) |
-| Contract test | Groomed, not started (#12) |
+| Contract test | `backend/tests/test_contract.py` compares `openapi.yaml` with the generated schema and runs with `uv run pytest` (#12) |
 | End-to-end tests | Not started (T14, deferred). Playwright isn't installed |
 | CI | Not started (T04, deferred). No `.github/` folder |
 | Docs | `_docs/` is current. No root README yet (#14). `frontend/AGENTS.md` and `frontend/README.md` still describe Lovable (#13, #14) |

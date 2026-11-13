@@ -24,7 +24,7 @@ Use only what is listed as installed. Installing anything else needs an issue th
 | --- | --- | --- |
 | Frontend | Vitest 4 with jsdom, React Testing Library, `@testing-library/jest-dom`. Config in `frontend/vitest.config.ts` (includes `src/**/*.{test,spec}.{ts,tsx}`); `frontend/src/test/setup.ts` stubs `window.scrollTo` and `window.matchMedia` and blocks real network requests (§7). Type check with `npx tsc --noEmit` (no npm script). ESLint with Prettier (`npm run lint`, exits 0; warnings allowed) | |
 | Backend | pytest, FastAPI's `TestClient` (`httpx`), SQLite, `tzdata`. `uv` manages dependencies (see `backend/README.md` Setup) | |
-| Contract test | | **[Planned]** T11 (#12): `openapi.yaml` checked against FastAPI's generated schema |
+| Contract test | `backend/tests/test_contract.py` (T11, #12): `openapi.yaml` checked against FastAPI's generated schema, in plain pytest with PyYAML and no extra package | |
 | End-to-end | | **[Planned]** T14: Playwright isn't installed in the project (no npm or Python package). Chromium binaries in `~/.cache/ms-playwright` come from other Codespace tooling, not from this repo |
 | CI | | **[Planned]** T04: there's no `.github/` folder |
 | Coverage | | `@vitest/coverage-v8` and `pytest-cov`. **[Proposed]** as a report-only CI step (§12) |
@@ -58,7 +58,7 @@ Authentication is out of MVP scope (spec §4), so there is nothing to test for i
 
 ### Backend [Exists]
 
-Scheduling is a backend service (`app/services/scheduling.py`, spec §6.6). Its tests in `backend/tests/test_scheduling.py` are the only tests of the rule table.
+Scheduling is a backend service (`app/services/scheduling.py`, spec §6.6). Its tests in `backend/tests/test_scheduling.py` are the only tests of the rule table. The contract test is `backend/tests/test_contract.py` (§3).
 
 - The scheduling service takes `now` as an argument or as an injected clock. Tests never patch `datetime` globally.
 - Use `pytest.mark.parametrize` for the interval table, so each row of spec §6.6 is reported as a separate case.
@@ -95,7 +95,7 @@ The project has three kinds of integration test. The table shows what each one p
 | **Service tests** | The in-memory test double behaves like the backend: create, update, review, delete, search, dashboard week | `src/services/services.test.ts` against `createMockService` | [Exists] |
 | **Component and route tests** | A route renders the right state and calls the service correctly: loading, empty, error, navigation, query caching | `src/test/*.test.tsx` | [Exists] |
 | **API tests** | HTTP endpoints, validation, status codes, persistence and cascade deletes against a real SQLite database | `backend/tests/test_entries.py`, `test_reviews.py`, `test_dashboard.py` | [Exists] (#5 to #8) |
-| **Contract test** | `openapi.yaml` and FastAPI's generated schema agree | `backend/tests/contract/` | [Planned] T11 (#12) |
+| **Contract test** | `openapi.yaml` and FastAPI's generated schema agree | `backend/tests/test_contract.py` | [Exists] (#12) |
 
 ### Service tests [Exists]
 
@@ -194,6 +194,7 @@ backend/tests/
   test_entries.py      # /api/entries through the API
   test_reviews.py      # reviews, review queue and review events through the API
   test_dashboard.py    # dashboard service (no DB) and /api/dashboard through the API
+  test_contract.py     # openapi.yaml against FastAPI's generated schema (GET /openapi.json), with mutation tests
 ```
 
 The folder is flat: one file per module or resource. Unit tests for a pure service sit in its own file (`test_scheduling.py`) or in a section of the resource's file (`test_dashboard.py`).
@@ -387,7 +388,7 @@ CI runs on every push and pull request (spec §10). It's continuous integration 
 | `npm test` passes | Yes | Now |
 | `npm run build` succeeds | Yes | Now |
 | `uv run pytest` passes | Yes | Now |
-| Contract test (`openapi.yaml` vs. generated schema) | Yes | T11 |
+| Contract test (`openapi.yaml` vs. generated schema) | Yes | T11. It exists (`backend/tests/test_contract.py`); until CI exists (T04) it runs as part of `uv run pytest` (§11) |
 | Playwright E2E | Yes, once stable for a week. Report-only before that | T14 |
 | `npm audit --audit-level=high` | No, report only | **[Proposed]** |
 | Coverage report | No, report only. Never a percentage gate | **[Proposed]**, needs `@vitest/coverage-v8` and `pytest-cov` |
