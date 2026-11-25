@@ -85,7 +85,7 @@ function Dashboard() {
                   />
                 )}
                 <span
-                  className={`text-xs font-medium ${upcoming ? "text-muted-foreground/50" : "text-muted-foreground"}`}
+                  className={`text-xs font-medium ${upcoming ? "text-muted-foreground/90" : "text-muted-foreground"}`}
                 >
                   {new Date(d.date + "T12:00").toLocaleDateString("en", { weekday: "short" })}
                 </span>

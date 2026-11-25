@@ -77,9 +77,9 @@ describe("dashboard week", () => {
     for (const day of days.slice(3)) {
       expect(hasBar(day)).toBe(false);
       expect(day.firstElementChild).toHaveTextContent(/^$/);
-      expect(day.lastElementChild).toHaveClass("text-muted-foreground/50");
+      expect(day.lastElementChild).toHaveClass("text-muted-foreground/90");
     }
-    expect(days[2]?.lastElementChild).not.toHaveClass("text-muted-foreground/50");
+    expect(days[2]?.lastElementChild).not.toHaveClass("text-muted-foreground/90");
   });
 
   it("on a Monday shows Tuesday to Sunday as upcoming", async () => {
