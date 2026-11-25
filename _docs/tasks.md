@@ -16,7 +16,7 @@ Update this table when an issue changes what exists. It replaces the status tabl
 | Backend | FastAPI, SQLAlchemy, SQLite, pytest, managed with `uv`. Done: skeleton (#2), models and schemas (#3), scheduling (#4), database URL (#19), entries create/get/list/search (#5), update/delete (#6), interval constraints (#21), review queue, submission and events (#7), dashboard (#8). All MVP endpoints in `openapi.yaml` exist |
 | Integration | HTTP client `createHttpService` and the Vite dev proxy for `/api` to port 8000 done (#9). The app runs on the backend: every page reads and writes through the HTTP client, queries retry once for temporary failures, and pages show their errors when the backend is down (#10) |
 | Contract test | `backend/tests/test_contract.py` compares `openapi.yaml` with the generated schema and runs with `uv run pytest` (#12) |
-| End-to-end tests | Not started (T14, deferred). Playwright isn't installed |
+| End-to-end tests | Not started. T14 (#43) is groomed (2026-11-25). Playwright isn't installed |
 | CI | `.github/workflows/ci.yml` (T04, #39): a `backend` job and a `frontend` job on every pull request and push to `main`. Playwright is not part of it yet (T14) |
 | Tooling | `Makefile` at the repo root (T23, #36): `make install`, `make run` (both dev servers), `make test`, `make lint`, `make build`; `make help` lists them |
 | Docs | `_docs/` is current. No root README yet (#14, re-groomed 2026-11-13). `frontend/AGENTS.md` still describes Lovable (#13); `frontend/README.md` does too (#14) |
@@ -98,7 +98,7 @@ The tasks below assume the recommended option. Changing a decision changes the t
 
 ## 3. Prioritized backlog
 
-Tasks are listed in implementation order. Issues were filed by priority, P0 first, so issue numbers follow priority rather than this order. T04 has issue #39. T14 is deferred and has no issue yet.
+Tasks are listed in implementation order. Issues were filed by priority, P0 first, so issue numbers follow priority rather than this order. T04 has issue #39. T14 has issue #43.
 
 - **P0:** the MVP does not work without it.
 - **P1:** the spec requires it, but the app works without it.
@@ -121,7 +121,7 @@ Tasks are listed in implementation order. Issues were filed by priority, P0 firs
 | T11 | [#12](https://github.com/tingxuanwu/vocab-kasten/issues/12) | Contract test against `openapi.yaml` | P1 | Testing | T07–T10, D3 |
 | T12 | [#9](https://github.com/tingxuanwu/vocab-kasten/issues/9) | Frontend HTTP client | P0 | Integration | D5 |
 | T13 | [#10](https://github.com/tingxuanwu/vocab-kasten/issues/10) | Switch the frontend to the real backend | P0 | Integration | T08, T09, T10, T12, D4 |
-| T14 | Deferred | Playwright end-to-end tests | P1 | Testing | T04, T13 |
+| T14 | [#43](https://github.com/tingxuanwu/vocab-kasten/issues/43) | Playwright end-to-end tests | P1 | Testing | T04, T13 |
 | T15 | [#13](https://github.com/tingxuanwu/vocab-kasten/issues/13) | Remove Lovable leftovers | P1 | Frontend | T13 |
 | T16 | [#14](https://github.com/tingxuanwu/vocab-kasten/issues/14) | Project README | P1 | Docs | T13 |
 | T17 | [#15](https://github.com/tingxuanwu/vocab-kasten/issues/15) | Keep search results stable while typing | P2 | Frontend | T13 |
@@ -1572,34 +1572,92 @@ The owner reviewed and accepted these.
 - Define the five length limits once in `frontend/src/services/types.ts` next to `EntryInput` and use them in both forms. They must match `maxLength` in `openapi.yaml`'s `EntryInput`. Count with code points (`[...value].length` or `Array.from(value).length`), not `value.length`. The length errors appear only when a limit is exceeded; no character counter
 - Tests follow `_docs/testing-standards.md` §5 to §8: German test data, `findBy*`/`waitFor`, assert the specific error class, restore mocks and timers, the comment `// Issue #10: …` at the top of new test files
 
-### T14: Playwright end-to-end tests (deferred, no issue yet)
+### T14: Playwright end-to-end tests ([#43](https://github.com/tingxuanwu/vocab-kasten/issues/43))
 
-**Priority:** P1. **Depends on:** T04, T13.
+**Priority:** P1. **Depends on:** T04 (#39), T13 (#10). Groomed 2026-11-25 with the owner. The rules and the reasons for each journey are in `_docs/testing-standards.md` §4. This section is the build-and-check list.
 
 ## Goal
 
-A small browser test suite proves the main journeys work across the real frontend, backend, and database, locally and in CI.
+Four Playwright tests show that the main journeys work across the real frontend, backend and database, plus an accessibility scan of the four pages. They run locally with one command and in CI as a report-only `e2e` job.
 
 ## Acceptance criteria
 
-- [ ] Capture: a saved word shows "No meaning yet" and is not in Review
-- [ ] Complete: adding a meaning removes that label, and the word is not due until the next day
-- [ ] Review: a due card hides its meaning until revealed, and answering it removes it from the queue
-- [ ] Delete: a confirmed delete removes the word, and cancelling keeps it
-- [ ] Dashboard: a completed review changes the displayed counts
-- [ ] Tests run against a temporary database and leave the development database unchanged
-- [ ] The CI workflow runs them, and a failure turns the run red
+Test clock (backend)
+
+- [ ] `app/clock.py`: when `VOCABKASTEN_CLOCK_OFFSET_FILE` is set, `get_now()` returns the real UTC time plus the whole number of seconds in that file, read again on every call. A missing or empty file means 0. Content that isn't a whole number, or a negative number, raises an error naming the variable, rather than being ignored
+- [ ] When the variable isn't set, `get_now()` behaves exactly as today. A backend test pins this
+- [ ] Backend tests cover: unset, offset 0, a positive offset, a missing file, an empty file, and invalid content. They use `tmp_path` and `monkeypatch`. The existing `clock` fixture keeps working unchanged
+- [ ] `backend/README.md` documents the variable as test-only, used only by the E2E setup
+
+Setup
+
+- [ ] `@playwright/test` and `@axe-core/playwright` are dev dependencies in `frontend/package.json`, with `package-lock.json` updated. Chromium only
+- [ ] `frontend/playwright.config.ts` starts both servers with `webServer`: the backend (`uv run uvicorn app.main:app --port 8000` in `backend/`, with `VOCABKASTEN_DATABASE_URL` pointing to a new SQLite file in a temporary folder and `VOCABKASTEN_CLOCK_OFFSET_FILE` set) and the frontend dev server on port 8080, which forwards `/api` (D5). `workers: 1`, `fullyParallel: false`. Traces and screenshots are kept on failure
+- [ ] Tests live in `frontend/e2e/`, and helpers in `frontend/e2e/support/` (API seeding, database reset, clock). `npm test` (Vitest) doesn't pick them up
+- [ ] Before each test, every entry is deleted through the API and the clock offset is set back to 0. Each test passes when run alone (`npx playwright test -g "<name>"`) and in any order
+- [ ] An npm script `test:e2e` runs `playwright test`. The development database `backend/data/vocabkasten.db` is unchanged after a run (compare its checksum before and after, or check that it doesn't exist if it didn't before)
+- [ ] Locators use roles, labels and visible text (`getByRole`, `getByLabel`, `getByText`), per §10. No new `data-testid` unless a control has no accessible name, and then the markup is fixed first
+- [ ] No fixed waits (`waitForTimeout`). Rely on Playwright's auto-waiting assertions
+
+Journey 1: capture, then complete (`capture-and-complete.spec.ts`)
+
+- [ ] Capture a term with no meaning through the Vocabulary page. It's listed with "No meaning yet"
+- [ ] With the clock moved forward 25 hours, Review shows "Nothing to review right now", so an incomplete word isn't in the queue even after a day
+- [ ] With the clock back at 0, open the entry, add an English meaning and save. The "No meaning yet" label is gone from the list, and the saved meaning shows on the entry
+- [ ] Review still shows "Nothing to review right now" (a new word is due the next day)
+
+Journey 2: review a due card (`review.spec.ts`)
+
+- [ ] Seed one complete word through the API, then move the clock forward 25 hours
+- [ ] Review shows the term and not the meaning. After "Reveal answer" the meaning shows
+- [ ] After **Remembered**, the session-end screen ("Nice work!") appears
+- [ ] After a page reload, Review shows "Nothing to review right now"
+- [ ] "Review again" shows the same word (the practice round includes words that aren't due)
+
+Journey 3: Again and Remembered schedule differently (`review.spec.ts`)
+
+- [ ] Seed two complete words, move the clock forward 25 hours, and answer one with **Again** and the other with **Remembered** in the Review page
+- [ ] Through `GET /api/entries/{id}`: the Again word has `interval_days` 1 and the Remembered word 3, and each `next_review_at` is the backend's "now" (real time plus the offset) plus that interval, within ±1 minute
+
+Journey 4: delete updates the list and the dashboard (`delete.spec.ts`)
+
+- [ ] Seed two complete words through the API, and one review for the first one (`POST /api/entries/{id}/reviews`). The clock is not moved
+- [ ] The dashboard shows 2 words collected, 1 word reviewed this week, and today's bar at 1. Read the numbers from the page, not from the API
+- [ ] Open the first word, click Delete, then confirm in the dialog. It's gone from Vocabulary, and the other word is still there
+- [ ] Navigate to the dashboard within the app (not a reload, so a stale cache would show up): 1 word collected, 0 reviewed this week, and today's bar at 0
+
+Accessibility (`accessibility.spec.ts`)
+
+- [ ] `@axe-core/playwright` scans Dashboard, Vocabulary, an entry page and Review with a revealed card, with seeded data. The test fails on `serious` or `critical` violations and prints them. Any violations found are fixed in this task if small, or recorded as a follow-up issue and excluded by rule ID with a comment linking it
+
+CI
+
+- [ ] `.github/workflows/ci.yml` gets a third job, `e2e`, as described in T04's "How T14 extends this". The `backend` and `frontend` jobs are unchanged
+- [ ] The job sets up uv and Node like the others, installs Chromium with `npx playwright install --with-deps chromium`, runs `npm run test:e2e`, and uploads the HTML report and failure traces with `actions/upload-artifact` (`if: always()`, `retention-days: 7`)
+- [ ] `continue-on-error: true` (report-only, §12), with a comment saying it becomes required after a week of passing runs
+- [ ] A pushed run shows the `e2e` job green, with 5 tests passed in the log
+
+Docs
+
+- [ ] `_docs/testing-standards.md`: §0 "End-to-end" and "Accessibility" rows, §4, §5 "E2E" and §11 "End-to-end" change from [Planned] to [Exists], and §11 gives the real command and what it starts
+- [ ] `README.md` (Testing section) and `_docs/tasks.md` §1 state that E2E tests exist, and the backlog row links the issue
 
 ## Out of scope
 
-- Visual regression and cross-browser runs, because the spec asks for a small suite
-- Cascade checks in the browser, already covered by T05 and T08
+- Checking every interval (3, 7, 14, 30) or the dashboard calculations in the browser: covered by `test_scheduling.py`, `test_reviews.py` and `test_dashboard.py`
+- Cancelling a delete, validation messages, and the end-of-session buttons on their own: component tests cover them, or would be enough
+- Other browsers, mobile viewports and visual comparison
+- Making the `e2e` job required on `main`: an owner decision after a week of passing runs, and a GitHub setting
+- Running against a production build (`npm run build` plus preview): the dev server's `/api` forwarding is what the app uses today
 
 ## Constraints
 
-- Add files under `frontend/` and update `.github/workflows/ci.yml`
-- A word is not due for a day, so create due cards by setting `next_review_at` directly in the temporary database
-- Do not add test-only API endpoints
+- Files: `backend/app/clock.py`, a new backend test file for the clock (`backend/tests/test_clock.py`), `backend/README.md`, `frontend/package.json`, `frontend/package-lock.json`, `frontend/playwright.config.ts`, `frontend/e2e/**`, `frontend/.gitignore` (Playwright's report and results folders), `.github/workflows/ci.yml`, `README.md`, `_docs/testing-standards.md`, `_docs/tasks.md`. Changes to `frontend/src/` only if the accessibility scan finds a small fix
+- No test-only API endpoints, and no writing to the SQLite file from tests. Time moves only through the clock offset file (`_docs/testing-standards.md` §4)
+- Seed data through the public API. Use the UI only for the steps a test is checking
+- Move the clock 25 hours, not exactly 24, so a word due "one day later" is clearly due
+- Follow `_docs/testing-standards.md` §4, §5, §10 and §12
+- Commit the clock change, the Playwright setup with tests, and the CI job as separate commits
 
 ### T15: Remove Lovable leftovers ([#13](https://github.com/tingxuanwu/vocab-kasten/issues/13))
 
