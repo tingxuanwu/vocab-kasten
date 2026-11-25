@@ -16,7 +16,7 @@ Update this table when an issue changes what exists. It replaces the status tabl
 | Backend | FastAPI, SQLAlchemy, SQLite, pytest, managed with `uv`. Done: skeleton (#2), models and schemas (#3), scheduling (#4), database URL (#19), entries create/get/list/search (#5), update/delete (#6), interval constraints (#21), review queue, submission and events (#7), dashboard (#8). All MVP endpoints in `openapi.yaml` exist |
 | Integration | HTTP client `createHttpService` and the Vite dev proxy for `/api` to port 8000 done (#9). The app runs on the backend: every page reads and writes through the HTTP client, queries retry once for temporary failures, and pages show their errors when the backend is down (#10) |
 | Contract test | `backend/tests/test_contract.py` compares `openapi.yaml` with the generated schema and runs with `uv run pytest` (#12) |
-| End-to-end tests | Not started. T14 is groomed (2026-11-25) but has no issue yet. Playwright isn't installed |
+| End-to-end tests | Not started. T14 (#43) is groomed (2026-11-25). Playwright isn't installed |
 | CI | `.github/workflows/ci.yml` (T04, #39): a `backend` job and a `frontend` job on every pull request and push to `main`. Playwright is not part of it yet (T14) |
 | Tooling | `Makefile` at the repo root (T23, #36): `make install`, `make run` (both dev servers), `make test`, `make lint`, `make build`; `make help` lists them |
 | Docs | `_docs/` is current. No root README yet (#14, re-groomed 2026-11-13). `frontend/AGENTS.md` still describes Lovable (#13); `frontend/README.md` does too (#14) |
@@ -98,7 +98,7 @@ The tasks below assume the recommended option. Changing a decision changes the t
 
 ## 3. Prioritized backlog
 
-Tasks are listed in implementation order. Issues were filed by priority, P0 first, so issue numbers follow priority rather than this order. T04 has issue #39. T14 is groomed but has no issue yet.
+Tasks are listed in implementation order. Issues were filed by priority, P0 first, so issue numbers follow priority rather than this order. T04 has issue #39. T14 has issue #43.
 
 - **P0:** the MVP does not work without it.
 - **P1:** the spec requires it, but the app works without it.
@@ -121,7 +121,7 @@ Tasks are listed in implementation order. Issues were filed by priority, P0 firs
 | T11 | [#12](https://github.com/tingxuanwu/vocab-kasten/issues/12) | Contract test against `openapi.yaml` | P1 | Testing | T07–T10, D3 |
 | T12 | [#9](https://github.com/tingxuanwu/vocab-kasten/issues/9) | Frontend HTTP client | P0 | Integration | D5 |
 | T13 | [#10](https://github.com/tingxuanwu/vocab-kasten/issues/10) | Switch the frontend to the real backend | P0 | Integration | T08, T09, T10, T12, D4 |
-| T14 | No issue yet (groomed 2026-11-25) | Playwright end-to-end tests | P1 | Testing | T04, T13 |
+| T14 | [#43](https://github.com/tingxuanwu/vocab-kasten/issues/43) | Playwright end-to-end tests | P1 | Testing | T04, T13 |
 | T15 | [#13](https://github.com/tingxuanwu/vocab-kasten/issues/13) | Remove Lovable leftovers | P1 | Frontend | T13 |
 | T16 | [#14](https://github.com/tingxuanwu/vocab-kasten/issues/14) | Project README | P1 | Docs | T13 |
 | T17 | [#15](https://github.com/tingxuanwu/vocab-kasten/issues/15) | Keep search results stable while typing | P2 | Frontend | T13 |
@@ -1572,7 +1572,7 @@ The owner reviewed and accepted these.
 - Define the five length limits once in `frontend/src/services/types.ts` next to `EntryInput` and use them in both forms. They must match `maxLength` in `openapi.yaml`'s `EntryInput`. Count with code points (`[...value].length` or `Array.from(value).length`), not `value.length`. The length errors appear only when a limit is exceeded; no character counter
 - Tests follow `_docs/testing-standards.md` §5 to §8: German test data, `findBy*`/`waitFor`, assert the specific error class, restore mocks and timers, the comment `// Issue #10: …` at the top of new test files
 
-### T14: Playwright end-to-end tests (no issue yet)
+### T14: Playwright end-to-end tests ([#43](https://github.com/tingxuanwu/vocab-kasten/issues/43))
 
 **Priority:** P1. **Depends on:** T04 (#39), T13 (#10). Groomed 2026-11-25 with the owner. The rules and the reasons for each journey are in `_docs/testing-standards.md` §4. This section is the build-and-check list.
 
