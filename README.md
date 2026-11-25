@@ -1,5 +1,7 @@
 # VocabKasten
 
+[![CI](https://github.com/tingxuanwu/vocab-kasten/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/tingxuanwu/vocab-kasten/actions/workflows/ci.yml)
+
 A personal vocabulary notebook for people learning German: save a word the moment you meet it, add the meaning later, and review it with simple spaced repetition.
 
 VocabKasten is a web app with a React frontend and a FastAPI backend that stores everything in a local SQLite file.
@@ -101,7 +103,7 @@ make lint                      # ESLint and tsc --noEmit
 
 The backend has unit tests for the scheduling rules with a fixed clock, API integration tests that each use their own temporary SQLite file, a contract test that compares `openapi.yaml` with the generated schema, and a test of the delete cascade. The frontend has Vitest tests of the HTTP client and the components. The testing standards are in [`_docs/testing-standards.md`](_docs/testing-standards.md).
 
-There are no end-to-end browser tests and no CI yet (see Status and roadmap).
+GitHub Actions CI runs the backend and frontend checks as two separate jobs on every pull request and every push to `main`. There are no end-to-end browser tests yet (see Status and roadmap).
 
 ## How this project is built
 
@@ -121,6 +123,6 @@ The first frontend prototype was generated with Lovable; development then moved 
 
 ## Status and roadmap
 
-As of 2026-11-13 the MVP is implemented end to end: the frontend runs on the real backend, and every endpoint in `openapi.yaml` exists. Two MVP items from the spec are not done yet and are deferred: automated end-to-end tests and GitHub Actions CI.
+As of 2026-11-13 the MVP is implemented end to end: the frontend runs on the real backend, and every endpoint in `openapi.yaml` exists. GitHub Actions CI runs the backend and frontend checks. One MVP item from the spec is not done yet and is deferred: automated end-to-end tests.
 
 Possible next steps include importing words, database migrations, and a personal production setup. The full backlog and follow-ups are in [`_docs/tasks.md`](_docs/tasks.md).

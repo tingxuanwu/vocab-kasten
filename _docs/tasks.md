@@ -17,7 +17,7 @@ Update this table when an issue changes what exists. It replaces the status tabl
 | Integration | HTTP client `createHttpService` and the Vite dev proxy for `/api` to port 8000 done (#9). The app runs on the backend: every page reads and writes through the HTTP client, queries retry once for temporary failures, and pages show their errors when the backend is down (#10) |
 | Contract test | `backend/tests/test_contract.py` compares `openapi.yaml` with the generated schema and runs with `uv run pytest` (#12) |
 | End-to-end tests | Not started (T14, deferred). Playwright isn't installed |
-| CI | Not started (T04, deferred). No `.github/` folder |
+| CI | `.github/workflows/ci.yml` (T04, #39): a `backend` job and a `frontend` job on every pull request and push to `main`. Playwright is not part of it yet (T14) |
 | Tooling | `Makefile` at the repo root (T23, #36): `make install`, `make run` (both dev servers), `make test`, `make lint`, `make build`; `make help` lists them |
 | Docs | `_docs/` is current. No root README yet (#14, re-groomed 2026-11-13). `frontend/AGENTS.md` still describes Lovable (#13); `frontend/README.md` does too (#14) |
 
@@ -98,7 +98,7 @@ The tasks below assume the recommended option. Changing a decision changes the t
 
 ## 3. Prioritized backlog
 
-Tasks are listed in implementation order. Issues were filed by priority, P0 first, so issue numbers follow priority rather than this order. T04 and T14 are deferred and have no issue yet.
+Tasks are listed in implementation order. Issues were filed by priority, P0 first, so issue numbers follow priority rather than this order. T04 has issue #39. T14 is deferred and has no issue yet.
 
 - **P0:** the MVP does not work without it.
 - **P1:** the spec requires it, but the app works without it.
@@ -109,7 +109,7 @@ Tasks are listed in implementation order. Issues were filed by priority, P0 firs
 | T01 | [#11](https://github.com/tingxuanwu/vocab-kasten/issues/11) | Frontend baseline: one package manager, lint passing | P1 | Frontend | D1 |
 | T02 | [#1](https://github.com/tingxuanwu/vocab-kasten/issues/1) | Fix finished review cards reappearing | P0 | Frontend | None |
 | T03 | [#2](https://github.com/tingxuanwu/vocab-kasten/issues/2) | Backend skeleton | P0 | Backend | D2, D5 |
-| T04 | Deferred | GitHub Actions CI | P1 | Testing | T01, T03 |
+| T04 | [#39](https://github.com/tingxuanwu/vocab-kasten/issues/39) | GitHub Actions CI | P1 | Testing | T01, T03 |
 | T05 | [#3](https://github.com/tingxuanwu/vocab-kasten/issues/3) | Database models and API schemas | P0 | Backend | T03 |
 | T06 | [#4](https://github.com/tingxuanwu/vocab-kasten/issues/4) | Scheduling service | P0 | Backend | T03 |
 | T18 | [#19](https://github.com/tingxuanwu/vocab-kasten/issues/19) | Configure the database with a connection URL | P1 | Backend | T05 |
@@ -295,32 +295,94 @@ Tests and repository hygiene
 - Do not add endpoints that are not in `openapi.yaml`, including a health check
 - Follow `_docs/testing-standards.md`
 
-### T04: GitHub Actions CI (deferred, no issue yet)
+### T04: GitHub Actions CI ([#39](https://github.com/tingxuanwu/vocab-kasten/issues/39))
 
-**Priority:** P1. **Depends on:** T01, T03.
+**Priority:** P1. **Depends on:** T01, T03 (both done; T11 and T23 are also done, so the contract test and the Makefile exist). Groomed 2026-11-25. Goal for the project: a credible, visible CI for a Test Automation Engineer portfolio. T14 (Playwright) depends on this task.
 
 ## Goal
 
-Every push and pull request automatically runs the frontend and backend checks.
+Every push to `main` and every pull request automatically runs the backend and frontend checks in GitHub Actions, as two separate jobs, and the README shows a status badge for the result.
+
+## Checked on this machine (2026-11-25)
+
+So the criteria below are realistic:
+
+- `cd backend && uv run pytest`: 788 passed (about 17 s), including `tests/test_contract.py`. Each API test uses its own temporary SQLite file (`tmp_path`), so no dev database (`backend/data/`) and no network are needed.
+- `cd frontend && npm test`: 10 files, 150 tests passed (about 17 s). `src/test/setup.ts` blocks real network requests, so no network is needed.
+- `npm run lint`: 0 errors, 7 `react-refresh` warnings (allowed). `npx tsc --noEmit` passes. `npm run build` passes (about 10 s, writes `frontend/.output/`, which is git-ignored). `git status` stays clean after all of them.
+- Versions: `backend/.python-version` is `3.13` and `pyproject.toml` has `requires-python = ">=3.12"`. Node is **not pinned** anywhere (no `.nvmrc`, no `engines`); the machine here has Node 24 and npm 11. `uv.lock` and `frontend/package-lock.json` exist.
+- Makefile: `make test` runs backend then frontend tests in one target, and `make lint` runs lint then `tsc`. The jobs must report separately (and the backend job must not install Node, the frontend job must not install Python), so CI calls the underlying commands, not `make test`. Those commands are the same ones the Makefile runs. This is stated in the workflow as a comment, so the two cannot drift unnoticed.
 
 ## Acceptance criteria
 
-- [ ] The workflow runs on pushes and pull requests, visible in the GitHub Actions tab
-- [ ] The frontend job runs `npm ci`, lint, tests, and build
-- [ ] The backend job runs `uv sync` and `uv run pytest`
-- [ ] A deliberately failing test in either area turns the run red, confirmed on a temporary branch
-- [ ] A clean run is green on `main`
+Checkable locally (before pushing):
+
+- [ ] `.github/workflows/ci.yml` exists and is valid YAML. `name: CI`
+- [ ] Triggers: `push` to `main` and `pull_request` (any base branch is fine). No `pull_request_target`, no `schedule`
+- [ ] Two jobs with separate names, `backend` and `frontend`, with no `needs` between them, so they run in parallel and each shows its own result
+- [ ] Backend job: `astral-sh/setup-uv` (with the uv cache on, keyed on `backend/uv.lock`), Python taken from `backend/.python-version` (no hard-coded version in the workflow), then in `backend/`: `uv sync --locked` and `uv run pytest`. The contract test runs as part of pytest and is not skipped
+- [ ] Frontend job: `actions/setup-node` with `cache: npm` and `cache-dependency-path: frontend/package-lock.json`, then in `frontend/`: `npm ci`, `npm run lint`, `npx tsc --noEmit`, `npm test`, `npm run build`, each as its own named step, so the Actions UI shows which one failed. Lint warnings do not fail the job (as today)
+- [ ] Node version: pinned to one major version in the workflow (24, the version used in development), so a new Node release cannot turn the build red by itself
+- [ ] Every third-party `uses:` is pinned: either to a full version tag or to a commit SHA with the version in a comment (owner's choice, question 3). No `@main`, `@master` or `@latest`
+- [ ] Least privilege: top-level `permissions: contents: read` and nothing else. No secrets are referenced, and none are needed
+- [ ] Every job has `timeout-minutes` (10 is enough: the slowest job is about 1 minute plus install)
+- [ ] `concurrency` with a group per workflow and ref and `cancel-in-progress: true` for pull requests, so a newer push cancels the older run of the same branch. A run on `main` is not cancelled by a later push to `main` (use `cancel-in-progress: ${{ github.event_name == 'pull_request' }}`)
+- [ ] The workflow needs no database server, no service container and no env var: it runs on a plain `ubuntu-latest` runner. (A comment in the file says where a Postgres `services:` block would go later)
+- [ ] The workflow is structured so T14 can add a third job without touching the two existing ones (see "How T14 extends this" below). A short comment in the file marks the place
+- [ ] README: a CI status badge at the top of the root `README.md` (`https://github.com/tingxuanwu/vocab-kasten/actions/workflows/ci.yml/badge.svg?branch=main`, linking to the workflow's page). The sentence "There are no end-to-end browser tests and no CI yet" (Testing section) and the "Status and roadmap" paragraph that lists GitHub Actions CI as not done are updated: CI exists, E2E (T14) still does not. The word "CI/CD" is not used. The README still makes no claim about deployment
+- [ ] `_docs/testing-standards.md`: the §0 table row "CI" and the §12 heading change from [Planned] to [Exists], and the §12 contract-test row drops "until CI exists". Gates that CI does not run yet (audit, coverage, Playwright) keep their [Proposed] or [Planned] labels. `_docs/tasks.md` §1 "Current state" (the CI row and the "no CI" sentence) is updated, and the backlog row links this issue
+- [ ] `git status` is clean after the checks above, and no file other than the ones named under Constraints changed
+
+Only verifiable after pushing (QA uses `gh`; the owner's account is `tingxuanwu`):
+
+- [ ] The workflow is visible in the Actions tab, and a push of the task branch (or the pull request) starts a run: `gh run list --workflow=ci.yml --branch <branch>` shows it
+- [ ] The run is green, with both jobs `completed` and `success`: `gh run view <run-id>` lists the jobs `backend` and `frontend`, and `gh run view <run-id> --log` shows the pytest summary (788 passed or more) and the vitest summary (150 passed or more)
+- [ ] Every frontend step listed above appears as its own step in `gh run view <run-id> --json jobs`
+- [ ] Caches work: a second run on the same branch logs a cache hit for uv and for npm (`gh run view <run-id> --log | grep -i "cache hit\|cache restored"`)
+- [ ] A deliberately failing backend test on a temporary branch turns the `backend` job red and leaves `frontend` green; a deliberately failing frontend test does the reverse. Each is checked once, then the temporary branch is deleted and nothing from it reaches `main` (do not open a mergeable PR for it, or close it unmerged)
+- [ ] Pushing a second commit to a pull request branch while the first run is still going cancels the first run (`gh run list` shows `cancelled`)
+- [ ] After the pull request is merged, the run on `main` is green and the README badge shows "passing" (a badge reads the latest run on `main`, so it can only be confirmed after the merge)
+
+## How T14 extends this
+
+T14 adds a third job, `e2e`, to the same file. It must not need a rewrite of T04:
+
+- `e2e` uses the same setup steps (setup-uv, setup-node, `uv sync`, `npm ci`), and starts the backend with a temporary SQLite file and the frontend, as `_docs/testing-standards.md` §4 describes
+- It installs the Playwright browsers (`npx playwright install --with-deps chromium`), and caches them
+- It uploads the Playwright HTML report, and traces and screenshots on failure, with `actions/upload-artifact` (`if: always()`, a short `retention-days`). This is the only addition to `permissions` if any is needed; uploading artifacts does not need extra permissions
+- Per `_docs/testing-standards.md` §12, the job is report-only (`continue-on-error: true`) until the suite has been stable for a week, then it becomes a required check
+- A job-level `needs: [backend, frontend]` is optional: it saves runner minutes when the unit tests are red
+
+Later, not in T04 or T14: a backend test run against a Postgres service container (the `backend` job gets a `strategy.matrix` or a second job with `services: postgres`), and a CD job (a separate workflow file, run on `main` only, with its own `permissions` and environment). Both would sit beside this workflow without changing it.
 
 ## Out of scope
 
-- The Playwright job, moved to T14
-- Automatic deployment, excluded by spec §10
+- The Playwright job and report artifacts, moved to T14 (no issue yet, see backlog)
+- A backend test run against PostgreSQL, a Docker build, and any deployment or CD job. Spec §4 and §10 exclude them from the MVP; this task only keeps the door open. No follow-up issue is filed
+- Report-only steps from `_docs/testing-standards.md` §12: `npm audit`, coverage reports. They are [Proposed] there and need new dev dependencies (coverage) or an owner decision. No follow-up issue yet; the owner decides if they are wanted (question 4)
+- A backend linter or formatter (none installed; see the decided question on T23)
+- Matrix runs over several Python or Node versions, and Windows or macOS runners
+- Branch protection and required checks on `main`: a GitHub setting that only the owner can change, not a file in the repo. See question 1
+- Dependabot, CodeQL and other security workflows
+- Changing the Makefile. CI does not call `make`, see "Checked on this machine"
 
 ## Constraints
 
-- Stay inside `.github/workflows/ci.yml`
-- Tests must use an isolated database
+- Files: `.github/workflows/ci.yml` (new), `README.md` (badge and the two sentences above), `_docs/testing-standards.md` (the status labels above), `_docs/tasks.md` (status lines). No change to `backend/`, `frontend/src/`, `package.json`, `pyproject.toml` or the Makefile. If a Node version file (`.nvmrc`) is wanted instead of the pin in the workflow, that is question 2
+- Run steps from the right folder with `working-directory:` (or `defaults.run.working-directory` per job), not `cd` chains
 - Describe this as CI, not CI/CD (spec §10)
+- Tests must stay isolated (temporary SQLite files, no network), as the commands are today. CI must not need secrets (`_docs/testing-standards.md` §10)
+- Use ready-made actions only from `actions/*` and `astral-sh/setup-uv`. No other third-party actions
+- The Engineer cannot see a green run before pushing. Validate the YAML locally (for example `uv run --with pyyaml python -c "import yaml,sys; yaml.safe_load(open('.github/workflows/ci.yml'))"`; `actionlint` is optional and not to be installed into the project), run the same commands locally, then push and check with `gh run watch`. Fix-forward commits on the task branch are fine
+- Commit the workflow and the doc changes as separate commits
+- Expected effort: 45 to 60 minutes, most of it waiting for runs
+
+## Open questions for the owner
+
+1. Branch protection: after the first green run, should `main` require the `backend` and `frontend` checks before a PR merges (`_docs/testing-standards.md` §12 proposes it)? It is a repository setting (Settings, Branches), not part of this task's files. Note that required checks are matched by job name, so the job names `backend` and `frontend` should not change afterwards
+2. Node version: pin `24` in the workflow only (the default in this task), or also add `frontend/.nvmrc` so local tools and CI read one file? The second needs an extra file outside `.github/`
+3. Pin actions to a version tag (`@v4`, readable, the default) or to a full commit SHA with a version comment (stricter supply-chain practice, a stronger portfolio signal, a bit more upkeep)?
+4. Should `npm audit --audit-level=high` run as a report-only step? It is cheap, needs nothing new, and may show findings. Default here: not included
 
 ### T05: Database models and API schemas ([#3](https://github.com/tingxuanwu/vocab-kasten/issues/3))
 

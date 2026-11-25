@@ -26,7 +26,7 @@ Use only what is listed as installed. Installing anything else needs an issue th
 | Backend | pytest, FastAPI's `TestClient` (`httpx`), SQLite, `tzdata`. `uv` manages dependencies (see `backend/README.md` Setup) | |
 | Contract test | `backend/tests/test_contract.py` (T11, #12): `openapi.yaml` checked against FastAPI's generated schema, in plain pytest with PyYAML and no extra package | |
 | End-to-end | | **[Planned]** T14: Playwright isn't installed in the project (no npm or Python package). Chromium binaries in `~/.cache/ms-playwright` come from other Codespace tooling, not from this repo |
-| CI | | **[Planned]** T04: there's no `.github/` folder |
+| CI | GitHub Actions | **[Exists]** T04: `.github/workflows/ci.yml`, a `backend` job and a `frontend` job |
 | Coverage | | `@vitest/coverage-v8` and `pytest-cov`. **[Proposed]** as a report-only CI step (§12) |
 | Accessibility | | No axe or similar. **[Proposed]** with Playwright (§10) |
 
@@ -376,7 +376,7 @@ The MVP is a single-user app with no auth or secrets, so the risks are mostly in
 
 ---
 
-## 12. CI quality gates [Planned, T04]
+## 12. CI quality gates [Exists, T04]
 
 CI runs on every push and pull request (spec §10). It's continuous integration only. There's no deployment workflow, so don't call it CI/CD.
 
@@ -388,7 +388,7 @@ CI runs on every push and pull request (spec §10). It's continuous integration 
 | `npm test` passes | Yes | Now |
 | `npm run build` succeeds | Yes | Now |
 | `uv run pytest` passes | Yes | Now |
-| Contract test (`openapi.yaml` vs. generated schema) | Yes | T11. It exists (`backend/tests/test_contract.py`); until CI exists (T04) it runs as part of `uv run pytest` (§11) |
+| Contract test (`openapi.yaml` vs. generated schema) | Yes | T11. It exists (`backend/tests/test_contract.py`) and runs as part of `uv run pytest` in the `backend` job (§11) |
 | Playwright E2E | Yes, once stable for a week. Report-only before that | T14 |
 | `npm audit --audit-level=high` | No, report only | **[Proposed]** |
 | Coverage report | No, report only. Never a percentage gate | **[Proposed]**, needs `@vitest/coverage-v8` and `pytest-cov` |
