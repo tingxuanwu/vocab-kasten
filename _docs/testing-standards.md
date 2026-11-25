@@ -25,10 +25,10 @@ Use only what is listed as installed. Installing anything else needs an issue th
 | Frontend | Vitest 4 with jsdom, React Testing Library, `@testing-library/jest-dom`. Config in `frontend/vitest.config.ts` (includes `src/**/*.{test,spec}.{ts,tsx}`); `frontend/src/test/setup.ts` stubs `window.scrollTo` and `window.matchMedia` and blocks real network requests (§7). Type check with `npx tsc --noEmit` (no npm script). ESLint with Prettier (`npm run lint`, exits 0; warnings allowed) | |
 | Backend | pytest, FastAPI's `TestClient` (`httpx`), SQLite, `tzdata`. `uv` manages dependencies (see `backend/README.md` Setup) | |
 | Contract test | `backend/tests/test_contract.py` (T11, #12): `openapi.yaml` checked against FastAPI's generated schema, in plain pytest with PyYAML and no extra package | |
-| End-to-end | | **[Planned]** T14: Playwright isn't installed in the project (no npm or Python package). Chromium binaries in `~/.cache/ms-playwright` come from other Codespace tooling, not from this repo |
+| End-to-end | **[Exists]** T14 (#43): Playwright (`@playwright/test`), Chromium only, in its own npm package `e2e/` at the repository root (`e2e/package.json`, `e2e/playwright.config.ts`). Browsers are installed with `npx playwright install chromium` | |
 | CI | GitHub Actions | **[Exists]** T04: `.github/workflows/ci.yml`, a `backend` job and a `frontend` job |
 | Coverage | | `@vitest/coverage-v8` and `pytest-cov`. **[Proposed]** as a report-only CI step (§12) |
-| Accessibility | | No axe or similar. **[Planned]** T14: `@axe-core/playwright` (§10) |
+| Accessibility | **[Exists]** T14 (#43): `@axe-core/playwright` in `e2e/`, used only by `e2e/tests/accessibility.spec.ts` (§10) | No axe in unit tests (§10) |
 
 Authentication is out of MVP scope (spec §4), so there is nothing to test for it (§9).
 
@@ -151,11 +151,11 @@ Use the paths and status codes defined in `openapi.yaml`, not the ones in this e
 
 ---
 
-## 4. End-to-end testing strategy [Planned, T14]
+## 4. End-to-end testing strategy [Exists, T14]
 
-Decided 2026-11-25. The step-by-step design and acceptance criteria are in `_docs/tasks.md`, T14.
+Decided 2026-11-25, built in T14 (#43). The step-by-step design and acceptance criteria are in `_docs/tasks.md`, T14.
 
-- **Tool:** Playwright, as the spec names it (§10). It isn't installed yet. Installing it is part of T14, which depends on CI (T04) and on the frontend using the real backend (T13).
+- **Tool:** Playwright, as the spec names it (§10), in the root `e2e/` package (§5).
 - **What E2E is for:** checking that the real frontend, backend and database work together. Each test checks something no lower layer can see: that a click was saved, that the page shows fresh data after a change, or that a rule depends on the frontend and backend agreeing. Calculations (intervals, dashboard counts, week boundaries) are already tested in the backend and stay there.
 - **Scope: 4 journeys**, plus one accessibility scan (§10):
   1. **Capture, then complete.** Capture a term with no meaning. It shows "No meaning yet" in Vocabulary and isn't in Review. Open it, add an English meaning and save. The label is gone.
@@ -164,10 +164,10 @@ Decided 2026-11-25. The step-by-step design and acceptance criteria are in `_doc
   4. **Delete updates the list and the dashboard.** Seed a word reviewed today. The dashboard shows it under collected words, reviewed this week and today's bar. Delete it with confirmation. It's gone from Vocabulary, and on the dashboard all three numbers have dropped. *Why:* the backend tests already check the numbers. This checks that the dashboard doesn't show cached, out-of-date numbers.
 - **Not in E2E:** each scheduling interval, every validation message, cancelling a delete, the "Review again" button on its own, and visual layout. Lower layers cover them, or a component test is enough.
 - **Note:** answers in a "Review again" practice round are real reviews and change the schedule (`_docs/tasks.md`, "Owner observations, 2026-11-08", point 2; allowed by #7). A test that clicks through a practice round changes due dates too.
-- **Environment:** a real backend process on a temporary SQLite file, and the frontend dev server, which forwards `/api` to the backend (D5). There's one backend and one database, so tests run one at a time (`workers: 1`). Before each test, the database is emptied through the API by deleting every entry (reviews go with them by cascade), and the test clock is reset to the real time.
+- **Environment:** a real backend process on a temporary SQLite file, and the frontend dev server, which forwards `/api` to the backend (D5). `e2e/playwright.config.ts` starts both with `webServer` and `reuseExistingServer: false`, so a server already running from `make run` (on the development database) is never reused: a busy port fails the run. There's one backend and one database, so tests run one at a time (`workers: 1`). Before each test, the database is emptied through the API by deleting every entry (reviews go with them by cascade), and the test clock is reset to the real time.
 - **Time:** a word becomes due one day after it gets a meaning, and E2E tests don't wait a real day. The backend gets a **test-only clock offset**: when the environment variable `VOCABKASTEN_CLOCK_OFFSET_FILE` is set, `get_now()` adds the number of seconds stored in that file to the real time. A test moves time forward by writing to the file, and the backend reads it again on every request. Only the E2E setup sets the variable. Without it, `get_now()` returns the real time as it does now. This was chosen over editing the SQLite file directly (the tests would depend on the table layout) and over a test-only endpoint (an API that must never be switched on in production). Tests that check the dashboard don't move the clock, because the dashboard's "today" also comes from the browser's clock.
 - **Seeding:** set up data through the public API (`POST /api/entries`, `POST /api/entries/{id}/reviews`), not through the UI, except for the steps the test is about. A review can be submitted for any complete word, due or not (`openapi.yaml`, `submitReview`), so a word "reviewed today" needs no clock change.
-- **In CI:** an `e2e` job in `.github/workflows/ci.yml`, report-only (`continue-on-error: true`) until the suite has passed for a week, then a required check (§12).
+- **In CI:** the `e2e` job in `.github/workflows/ci.yml`, report-only (`continue-on-error: true`) until the suite has passed for a week, then a required check (§12). It uploads the HTML report and the traces and screenshots of failed tests as the `playwright-report` artifact (kept 7 days).
 
 ---
 
@@ -197,6 +197,7 @@ backend/tests/
   test_models.py       # tables, constraints, cascades
   test_schemas.py      # validation, JSON output, match with openapi.yaml
   test_scheduling.py   # pure scheduling rules, no DB
+  test_clock.py        # get_now and the test-only clock offset file used by E2E
   test_entries.py      # /api/entries through the API
   test_reviews.py      # reviews, review queue and review events through the API
   test_dashboard.py    # dashboard service (no DB) and /api/dashboard through the API
@@ -208,9 +209,9 @@ The folder is flat: one file per module or resource. Unit tests for a pure servi
 - Test function names state the behaviour: `test_blank_meaning_makes_entry_incomplete_and_clears_next_review`.
 - Use one `assert` concept per test. Several asserts about the same outcome are fine.
 
-### E2E [Planned, T14]
+### E2E [Exists, T14]
 
-`e2e/tests/<journey>.spec.ts` in the repository root, a separate npm package (`e2e/package.json`) beside `backend/` and `frontend/`, because these tests run the whole app. Decided 2026-11-25. The frontend's Vitest never sees them. For T14: `capture-and-complete.spec.ts` (journey 1), `review.spec.ts` (journeys 2 and 3), `delete.spec.ts` (journey 4) and `accessibility.spec.ts`. Shared helpers (API seeding, database reset, clock) go in `e2e/support/`.
+`e2e/tests/<journey>.spec.ts` in the repository root, a separate npm package (`e2e/package.json`) beside `backend/` and `frontend/`, because these tests run the whole app. Decided 2026-11-25. The frontend's Vitest never sees them. For T14: `capture-and-complete.spec.ts` (journey 1), `review.spec.ts` (journeys 2 and 3), `delete.spec.ts` (journey 4) and `accessibility.spec.ts`. Shared helpers (API seeding, database reset, clock) go in `e2e/support/`: `fixtures.ts` provides the `test` every spec imports, which empties the database through the API and resets the clock before each test. Test names read as sentences, like the frontend's `it` names.
 
 ---
 
@@ -336,7 +337,7 @@ Rules:
 - **Testing Library queries are the first accessibility check.** If a test can't find a control with `getByRole` or `getByLabelText`, a screen-reader user probably can't either. Fix the markup rather than adding a `data-testid`.
 - Assert accessibility state where it matters, for example that an invalid term field has `aria-invalid="true"` and that its error text is linked by `aria-describedby`.
 - **Manual keyboard check** for any task that changes a page: you can reach and use every control with Tab, Enter, Space and Escape, focus is visible, and the review flow (reveal, then Again or Remembered) works without a mouse. QA records it in the verdict.
-- **[Planned, T14]** `@axe-core/playwright` scans the four pages (Dashboard, Vocabulary, an entry, Review with a revealed card) in their own test file, `accessibility.spec.ts`, so an accessibility finding doesn't hide a journey failure. The test fails on `serious` and `critical` violations. It's a single dev dependency that reuses Playwright. Decided 2026-11-25. Don't add `jest-axe` or `vitest-axe` to unit tests: jsdom can't compute colour contrast, so they find less and duplicate the Playwright check.
+- **[Exists, T14]** `@axe-core/playwright` scans the four pages (Dashboard, Vocabulary, an entry, Review with a revealed card) in their own test file, `accessibility.spec.ts`, so an accessibility finding doesn't hide a journey failure. The test fails on `serious` and `critical` violations. It's a single dev dependency that reuses Playwright. Decided 2026-11-25. Don't add `jest-axe` or `vitest-axe` to unit tests: jsdom can't compute colour contrast, so they find less and duplicate the Playwright check.
 
 ### Security
 
@@ -376,9 +377,16 @@ The MVP is a single-user app with no auth or secrets, so the risks are mostly in
 | One file or test | `uv run pytest tests/test_entries.py -k review_events` |
 | Stop at first failure, verbose | `uv run pytest -x -vv` |
 
-### End-to-end [Planned] (after T14)
+### End-to-end [Exists] (run from `e2e/`)
 
-`npm test` from `e2e/` (or `make test-e2e`). It runs `playwright test`, which starts the backend and the frontend dev server itself. The exact setup is defined in T14.
+| Purpose | Command |
+| --- | --- |
+| Install (once) | `npm ci` in `frontend/` and in `e2e/`, `uv sync` in `backend/`, then `npx playwright install chromium` in `e2e/` (add `--with-deps` if system libraries are missing) |
+| Run all tests | `npm test` (from the repo root: `make test-e2e`) |
+| One test by name | `npx playwright test -g "schedule the next review"` |
+| Open the last HTML report | `npm run report` |
+
+`npm test` runs `playwright test`, which starts two servers itself and stops them afterwards: the backend (`uv run uvicorn app.main:app --port 8000` in `backend/`, with `VOCABKASTEN_DATABASE_URL` pointing to a new SQLite file in a temporary folder and `VOCABKASTEN_CLOCK_OFFSET_FILE` set) and the frontend dev server (`npm run dev` in `frontend/`, port 8080). Ports 8000 and 8080 must be free, so stop `make run` first. The development database `backend/data/vocabkasten.db` is never used. The temporary folder is removed after the run.
 
 ---
 
@@ -395,7 +403,7 @@ CI runs on every push and pull request (spec §10). It's continuous integration 
 | `npm run build` succeeds | Yes | Now |
 | `uv run pytest` passes | Yes | Now |
 | Contract test (`openapi.yaml` vs. generated schema) | Yes | T11. It exists (`backend/tests/test_contract.py`) and runs as part of `uv run pytest` in the `backend` job (§11) |
-| Playwright E2E | Yes, once stable for a week. Report-only before that | T14 |
+| Playwright E2E | Yes, once stable for a week. Report-only before that (`e2e` job, `continue-on-error: true`) | T14 (#43). Runs in CI |
 | `npm audit --audit-level=high` | No, report only | **[Proposed]** |
 | Coverage report | No, report only. Never a percentage gate | **[Proposed]**, needs `@vitest/coverage-v8` and `pytest-cov` |
 

@@ -16,9 +16,9 @@ Update this table when an issue changes what exists. It replaces the status tabl
 | Backend | FastAPI, SQLAlchemy, SQLite, pytest, managed with `uv`. Done: skeleton (#2), models and schemas (#3), scheduling (#4), database URL (#19), entries create/get/list/search (#5), update/delete (#6), interval constraints (#21), review queue, submission and events (#7), dashboard (#8). All MVP endpoints in `openapi.yaml` exist |
 | Integration | HTTP client `createHttpService` and the Vite dev proxy for `/api` to port 8000 done (#9). The app runs on the backend: every page reads and writes through the HTTP client, queries retry once for temporary failures, and pages show their errors when the backend is down (#10) |
 | Contract test | `backend/tests/test_contract.py` compares `openapi.yaml` with the generated schema and runs with `uv run pytest` (#12) |
-| End-to-end tests | Not started. T14 (#43) is groomed (2026-11-25). Playwright isn't installed |
-| CI | `.github/workflows/ci.yml` (T04, #39): a `backend` job and a `frontend` job on every pull request and push to `main`. Playwright is not part of it yet (T14) |
-| Tooling | `Makefile` at the repo root (T23, #36): `make install`, `make run` (both dev servers), `make test`, `make lint`, `make build`; `make help` lists them |
+| End-to-end tests | Playwright suite in the root `e2e/` package (T14, #43): 4 journeys and an axe scan of the four pages, run with `make test-e2e` (or `cd e2e && npm test`) against the real backend on a temporary SQLite file. The backend's time moves through the test-only `VOCABKASTEN_CLOCK_OFFSET_FILE` |
+| CI | `.github/workflows/ci.yml` (T04, #39): a `backend` job and a `frontend` job on every pull request and push to `main`, plus a report-only `e2e` job (`continue-on-error: true`) that runs Playwright (T14, #43) |
+| Tooling | `Makefile` at the repo root (T23, #36): `make install`, `make run` (both dev servers), `make test`, `make test-e2e` (T14, #43), `make lint`, `make build`; `make help` lists them |
 | Docs | `_docs/` is current. No root README yet (#14, re-groomed 2026-11-13). `frontend/AGENTS.md` still describes Lovable (#13); `frontend/README.md` does too (#14) |
 
 ### Original assessment, 2026-11-07
