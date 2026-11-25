@@ -1587,7 +1587,7 @@ So the Engineer meets no surprises:
 - Clock: `get_now` in `app/clock.py` is the only source of "now". `app/api/entries.py` wraps it as `Now`, and the entries, reviews, review-queue and dashboard endpoints all use `Now`. The scheduling and dashboard services take `now` as an argument. So the offset file moves time for every endpoint the journeys touch. The browser's clock is separate: the dashboard's "today" and the `timezone` it sends come from the browser, which is why journey 4 doesn't move the clock
 - Backend: started with `uv run uvicorn app.main:app --port 8000` from `backend/` (as in `make run-backend`). Settings in `app/config.py`: `VOCABKASTEN_DATABASE_URL` (an absolute SQLite path needs four slashes, `sqlite:////tmp/…/e2e.db`; missing folders are created) and `VOCABKASTEN_CORS_ORIGINS` (not needed, the browser calls same-origin `/api`). Tables are created on startup
 - Frontend: `npm run dev`. The Lovable Vite config forces port 8080 with `strictPort`, so a busy port fails rather than moving. `vite.config.ts` forwards `/api` to `http://localhost:8000`, so the backend must use port 8000. `src/services/index.ts` uses the HTTP service (relative `/api`), not the mock
-- Vitest only includes `src/**/*.{test,spec}.{ts,tsx}`, so `frontend/e2e/` is already outside it
+- Vitest only includes `src/**/*.{test,spec}.{ts,tsx}` in `frontend/`, and the E2E suite lives in the root `e2e/` folder with its own `package.json`, so the two never mix
 - Deleting an entry deletes its review events (`ON DELETE CASCADE`), so the per-test reset and journey 4's "0 reviewed this week" hold
 - A review can be submitted for a word that isn't due (`openapi.yaml`, `submitReview`). The body is `{"result": "again" | "remembered"}`. The first Again gives `interval_days` 1 and the first Remembered gives 3 (`app/services/scheduling.py`)
 - This Codespace: uv 0.13.7, Node 24, npm 11. Playwright isn't a project dependency yet. Chromium builds are already in `~/.cache/ms-playwright`, but run `npx playwright install chromium` after adding the package so the browser matches its version. `sudo` works, so `--with-deps` is possible if system libraries are missing
@@ -1611,13 +1611,13 @@ Test clock (backend)
 
 Setup
 
-- [ ] `@playwright/test` and `@axe-core/playwright` are dev dependencies in `frontend/package.json`, with `package-lock.json` updated. Chromium only
-- [ ] `frontend/playwright.config.ts` starts both servers with `webServer`: the backend (`uv run uvicorn app.main:app --port 8000` in `backend/`, with `VOCABKASTEN_DATABASE_URL` pointing to a new SQLite file in a temporary folder and `VOCABKASTEN_CLOCK_OFFSET_FILE` set) and the frontend dev server on port 8080, which forwards `/api` (D5). `workers: 1`, `fullyParallel: false`. Traces and screenshots are kept on failure
+- [ ] The suite is its own npm package in the repository root: `e2e/package.json` (private, `"type": "module"`) with `@playwright/test` and `@axe-core/playwright` as dev dependencies, and `e2e/package-lock.json` committed. `frontend/package.json` and its lockfile are unchanged. Chromium only. Owner decision 2026-11-25: E2E tests the whole app, so it sits beside `backend/` and `frontend/`, not inside either
+- [ ] `e2e/playwright.config.ts` starts both servers with `webServer`, each with `cwd` set relative to the config file: the backend (`uv run uvicorn app.main:app --port 8000` in `../backend`, with `VOCABKASTEN_DATABASE_URL` pointing to a new SQLite file in a temporary folder and `VOCABKASTEN_CLOCK_OFFSET_FILE` set) and the frontend dev server (`npm run dev` in `../frontend`, which needs `npm ci` there first) on port 8080, which forwards `/api` (D5). `workers: 1`, `fullyParallel: false`. Traces and screenshots are kept on failure
 - [ ] `reuseExistingServer: false` for both servers. Otherwise a backend already running from `make run` would be reused, and the per-test reset would delete the owner's real entries. If port 8000 or 8080 is busy, the run fails with Playwright's "port already used" error
 - [ ] The temporary folder is created once and its path kept in `process.env` (for example `process.env.VOCABKASTEN_E2E_DIR ??= mkdtempSync(…)`). Playwright loads the config again in each worker process, so a plain `mkdtempSync` would give the tests a different offset file from the one the backend reads
-- [ ] Tests live in `frontend/e2e/`, and helpers in `frontend/e2e/support/` (API seeding, database reset, clock). `npm test` (Vitest) doesn't pick them up
+- [ ] Tests live in `e2e/tests/`, and helpers in `e2e/support/` (API seeding, database reset, clock). `npm test` in `frontend/` doesn't pick them up
 - [ ] Before each test, every entry is deleted through the API and the clock offset is set back to 0. Each test passes when run alone (`npx playwright test -g "<name>"`) and in any order
-- [ ] An npm script `test:e2e` runs `playwright test`. The development database `backend/data/vocabkasten.db` is unchanged after a run (compare its checksum before and after, or check that it doesn't exist if it didn't before)
+- [ ] `e2e/package.json` has an npm script `test` that runs `playwright test`, so `cd e2e && npm test` runs the suite. A `make test-e2e` target runs the same command (the Makefile's other targets are unchanged). The development database `backend/data/vocabkasten.db` is unchanged after a run (compare its checksum before and after, or check that it doesn't exist if it didn't before)
 - [ ] Locators use roles, labels and visible text (`getByRole`, `getByLabel`, `getByText`), per §10. No new `data-testid` unless a control has no accessible name, and then the markup is fixed first
 - [ ] No fixed waits (`waitForTimeout`). Rely on Playwright's auto-waiting assertions
 
@@ -1655,7 +1655,7 @@ Accessibility (`accessibility.spec.ts`)
 CI
 
 - [ ] `.github/workflows/ci.yml` gets a third job, `e2e`, as described in T04's "How T14 extends this". The `backend` and `frontend` jobs are unchanged
-- [ ] The job sets up uv and Node like the others, installs Chromium with `npx playwright install --with-deps chromium`, runs `npm run test:e2e`, and uploads the HTML report and failure traces with `actions/upload-artifact` (`if: always()`, `retention-days: 7`)
+- [ ] The job sets up uv and Node like the others, installs Chromium with `npx playwright install --with-deps chromium`, runs `npm ci` in both `frontend/` and `e2e/` (`actions/setup-node` with `cache-dependency-path` listing both lockfiles), then `npm test` with `working-directory: e2e`, and uploads the HTML report and failure traces with `actions/upload-artifact` (`if: always()`, `retention-days: 7`)
 - [ ] `continue-on-error: true` (report-only, §12), with a comment saying it becomes required after a week of passing runs
 - [ ] A pushed run shows the `e2e` job green, with 5 tests passed in the log
 
@@ -1674,7 +1674,7 @@ Docs
 
 ## Constraints
 
-- Files: `backend/app/clock.py`, a new backend test file for the clock (`backend/tests/test_clock.py`), `backend/README.md`, `frontend/package.json`, `frontend/package-lock.json`, `frontend/playwright.config.ts`, `frontend/e2e/**`, `frontend/.gitignore` (Playwright's report and results folders), `.github/workflows/ci.yml`, `README.md`, `_docs/testing-standards.md`, `_docs/tasks.md`. Changes to `frontend/src/` only if the accessibility scan finds a small fix
+- Files: `backend/app/clock.py`, a new backend test file for the clock (`backend/tests/test_clock.py`), `backend/README.md`, `e2e/**` (`package.json`, `package-lock.json`, `playwright.config.ts`, `tsconfig.json`, `.gitignore` for Playwright's report and results folders, `tests/`, `support/`), `Makefile` (the `test-e2e` target only), `.github/workflows/ci.yml`, `README.md`, `_docs/testing-standards.md`, `_docs/tasks.md`. Changes to `frontend/src/` only if the accessibility scan finds a small fix
 - No test-only API endpoints, and no writing to the SQLite file from tests. Time moves only through the clock offset file (`_docs/testing-standards.md` §4)
 - Seed data through the public API. Use the UI only for the steps a test is checking
 - Move the clock 25 hours, not exactly 24, so a word due "one day later" is clearly due

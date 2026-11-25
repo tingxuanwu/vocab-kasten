@@ -210,7 +210,7 @@ The folder is flat: one file per module or resource. Unit tests for a pure servi
 
 ### E2E [Planned, T14]
 
-`frontend/e2e/<journey>.spec.ts`, kept out of the Vitest `include` pattern so `npm test` doesn't pick these files up. For T14: `capture-and-complete.spec.ts` (journey 1), `review.spec.ts` (journeys 2 and 3), `delete.spec.ts` (journey 4) and `accessibility.spec.ts`. Shared helpers (API seeding, database reset, clock) go in `frontend/e2e/support/`.
+`e2e/tests/<journey>.spec.ts` in the repository root, a separate npm package (`e2e/package.json`) beside `backend/` and `frontend/`, because these tests run the whole app. Decided 2026-11-25. The frontend's Vitest never sees them. For T14: `capture-and-complete.spec.ts` (journey 1), `review.spec.ts` (journeys 2 and 3), `delete.spec.ts` (journey 4) and `accessibility.spec.ts`. Shared helpers (API seeding, database reset, clock) go in `e2e/support/`.
 
 ---
 
@@ -378,7 +378,7 @@ The MVP is a single-user app with no auth or secrets, so the risks are mostly in
 
 ### End-to-end [Planned] (after T14)
 
-`npx playwright test` from `frontend/`. The exact setup for starting the servers is defined in T14.
+`npm test` from `e2e/` (or `make test-e2e`). It runs `playwright test`, which starts the backend and the frontend dev server itself. The exact setup is defined in T14.
 
 ---
 
