@@ -1580,6 +1580,26 @@ The owner reviewed and accepted these.
 
 Four Playwright tests show that the main journeys work across the real frontend, backend and database, plus an accessibility scan of the four pages. They run locally with one command and in CI as a report-only `e2e` job.
 
+## Checked against the code (2026-11-25)
+
+So the Engineer meets no surprises:
+
+- Clock: `get_now` in `app/clock.py` is the only source of "now". `app/api/entries.py` wraps it as `Now`, and the entries, reviews, review-queue and dashboard endpoints all use `Now`. The scheduling and dashboard services take `now` as an argument. So the offset file moves time for every endpoint the journeys touch. The browser's clock is separate: the dashboard's "today" and the `timezone` it sends come from the browser, which is why journey 4 doesn't move the clock
+- Backend: started with `uv run uvicorn app.main:app --port 8000` from `backend/` (as in `make run-backend`). Settings in `app/config.py`: `VOCABKASTEN_DATABASE_URL` (an absolute SQLite path needs four slashes, `sqlite:////tmp/…/e2e.db`; missing folders are created) and `VOCABKASTEN_CORS_ORIGINS` (not needed, the browser calls same-origin `/api`). Tables are created on startup
+- Frontend: `npm run dev`. The Lovable Vite config forces port 8080 with `strictPort`, so a busy port fails rather than moving. `vite.config.ts` forwards `/api` to `http://localhost:8000`, so the backend must use port 8000. `src/services/index.ts` uses the HTTP service (relative `/api`), not the mock
+- Vitest only includes `src/**/*.{test,spec}.{ts,tsx}`, so `frontend/e2e/` is already outside it
+- Deleting an entry deletes its review events (`ON DELETE CASCADE`), so the per-test reset and journey 4's "0 reviewed this week" hold
+- A review can be submitted for a word that isn't due (`openapi.yaml`, `submitReview`). The body is `{"result": "again" | "remembered"}`. The first Again gives `interval_days` 1 and the first Remembered gives 3 (`app/services/scheduling.py`)
+- This Codespace: uv 0.13.7, Node 24, npm 11. Playwright isn't a project dependency yet. Chromium builds are already in `~/.cache/ms-playwright`, but run `npx playwright install chromium` after adding the package so the browser matches its version. `sudo` works, so `--with-deps` is possible if system libraries are missing
+
+UI texts and roles the tests rely on (all exist today):
+
+- Navigation: `nav` named "Primary" with links "Dashboard", "Vocabulary", "Review"
+- Vocabulary: the capture field is labelled "Quick capture" and its button is "Save". Each entry is a link (the card) whose name starts with the term. An incomplete entry shows "No meaning yet"; a complete one shows its meaning instead
+- Entry page: fields labelled "German word or phrase *", "Meaning (English)" and others. The save button is "Save changes", and after saving the app goes back to Vocabulary. "Delete" doesn't open a modal: it shows an inline `role="alertdialog"` named "Confirm deletion" with its own "Delete" and "Cancel" buttons. After deleting, the app goes back to Vocabulary
+- Review: "Reveal answer", then "Again" and "Remembered". The meaning isn't in the page before reveal. The end screen's heading is "Nice work!" after at least one answer, otherwise "Nothing to review right now", and it has a "Review again" button. The term shown has `data-testid="card-term"` (already used by component tests)
+- Dashboard: two stat cards, "Words & phrases collected" and "Words reviewed this week". The number is the element right after the label text, with no accessible link between them (component tests read it with `nextElementSibling`). The chart is `role="img"` named "Review activity this week (every review counts)". Its count isn't in the accessible name, so read it from the existing test IDs: each day is a `chart-day`, days after today have `data-upcoming`, so today is the last `chart-day` without `data-upcoming`. Its count text is "1" for one review and empty for none (only the weekday label, such as "Wed", is left)
+
 ## Acceptance criteria
 
 Test clock (backend)
@@ -1593,6 +1613,8 @@ Setup
 
 - [ ] `@playwright/test` and `@axe-core/playwright` are dev dependencies in `frontend/package.json`, with `package-lock.json` updated. Chromium only
 - [ ] `frontend/playwright.config.ts` starts both servers with `webServer`: the backend (`uv run uvicorn app.main:app --port 8000` in `backend/`, with `VOCABKASTEN_DATABASE_URL` pointing to a new SQLite file in a temporary folder and `VOCABKASTEN_CLOCK_OFFSET_FILE` set) and the frontend dev server on port 8080, which forwards `/api` (D5). `workers: 1`, `fullyParallel: false`. Traces and screenshots are kept on failure
+- [ ] `reuseExistingServer: false` for both servers. Otherwise a backend already running from `make run` would be reused, and the per-test reset would delete the owner's real entries. If port 8000 or 8080 is busy, the run fails with Playwright's "port already used" error
+- [ ] The temporary folder is created once and its path kept in `process.env` (for example `process.env.VOCABKASTEN_E2E_DIR ??= mkdtempSync(…)`). Playwright loads the config again in each worker process, so a plain `mkdtempSync` would give the tests a different offset file from the one the backend reads
 - [ ] Tests live in `frontend/e2e/`, and helpers in `frontend/e2e/support/` (API seeding, database reset, clock). `npm test` (Vitest) doesn't pick them up
 - [ ] Before each test, every entry is deleted through the API and the clock offset is set back to 0. Each test passes when run alone (`npx playwright test -g "<name>"`) and in any order
 - [ ] An npm script `test:e2e` runs `playwright test`. The development database `backend/data/vocabkasten.db` is unchanged after a run (compare its checksum before and after, or check that it doesn't exist if it didn't before)
@@ -1603,7 +1625,7 @@ Journey 1: capture, then complete (`capture-and-complete.spec.ts`)
 
 - [ ] Capture a term with no meaning through the Vocabulary page. It's listed with "No meaning yet"
 - [ ] With the clock moved forward 25 hours, Review shows "Nothing to review right now", so an incomplete word isn't in the queue even after a day
-- [ ] With the clock back at 0, open the entry, add an English meaning and save. The "No meaning yet" label is gone from the list, and the saved meaning shows on the entry
+- [ ] With the clock back at 0, open the entry from its card in Vocabulary, fill "Meaning (English)" and click "Save changes". The app returns to Vocabulary, where the card shows the meaning and "No meaning yet" is gone
 - [ ] Review still shows "Nothing to review right now" (a new word is due the next day)
 
 Journey 2: review a due card (`review.spec.ts`)
@@ -1616,15 +1638,15 @@ Journey 2: review a due card (`review.spec.ts`)
 
 Journey 3: Again and Remembered schedule differently (`review.spec.ts`)
 
-- [ ] Seed two complete words, move the clock forward 25 hours, and answer one with **Again** and the other with **Remembered** in the Review page
+- [ ] Seed two complete words, move the clock forward 25 hours, and answer one with **Again** and the other with **Remembered** in the Review page. The test reads which term is on the card before answering, rather than assuming the queue order
 - [ ] Through `GET /api/entries/{id}`: the Again word has `interval_days` 1 and the Remembered word 3, and each `next_review_at` is the backend's "now" (real time plus the offset) plus that interval, within ±1 minute
 
 Journey 4: delete updates the list and the dashboard (`delete.spec.ts`)
 
 - [ ] Seed two complete words through the API, and one review for the first one (`POST /api/entries/{id}/reviews`). The clock is not moved
-- [ ] The dashboard shows 2 words collected, 1 word reviewed this week, and today's bar at 1. Read the numbers from the page, not from the API
-- [ ] Open the first word, click Delete, then confirm in the dialog. It's gone from Vocabulary, and the other word is still there
-- [ ] Navigate to the dashboard within the app (not a reload, so a stale cache would show up): 1 word collected, 0 reviewed this week, and today's bar at 0
+- [ ] The dashboard shows 2 words collected, 1 word reviewed this week, and today's bar at 1. Read the numbers from the page, not from the API, as described under "Checked against the code"
+- [ ] Open the first word, click Delete, then click "Delete" inside the "Confirm deletion" alert dialog. It's gone from Vocabulary, and the other word is still there
+- [ ] Navigate to the dashboard with the "Dashboard" link in the Primary navigation (not a reload, so a stale cache would show up): 1 word collected, 0 reviewed this week, and today's bar at 0
 
 Accessibility (`accessibility.spec.ts`)
 
