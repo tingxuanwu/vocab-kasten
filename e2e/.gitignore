@@ -1,0 +1,6 @@
+node_modules/
+# Playwright output: the HTML report and the traces and screenshots of failed tests.
+/playwright-report/
+/test-results/
+/blob-report/
+/playwright/.cache/
