@@ -1,0 +1,28 @@
+# The Docker build context is the repo root. This file uses an allowlist: it
+# excludes everything, then lets in only what the image build needs. A new file
+# at the root (such as a .env with secrets) stays out unless it's added here.
+*
+
+# Backend: the dependency files and the application code
+!backend/pyproject.toml
+!backend/uv.lock
+!backend/app/
+
+# Frontend: the sources the Node stage builds from
+!frontend/
+
+# Never send these, even from inside the folders let in above:
+# installed dependencies and build output (the image builds its own),
+**/node_modules/
+frontend/dist/
+frontend/.tanstack/
+**/__pycache__/
+**/*.py[cod]
+# local databases,
+**/*.db
+**/*.db-*
+**/*.sqlite
+**/*.sqlite3
+# and environment files with secrets.
+**/.env
+**/.env.*
