@@ -9,7 +9,7 @@ from sqlalchemy import CheckConstraint, Integer, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
-from app.models.types import UTCDateTime
+from app.models.types import ID_TYPE, UTCDateTime
 
 if TYPE_CHECKING:
     from app.models.review_event import ReviewEvent
@@ -32,7 +32,7 @@ class VocabularyEntry(Base):
         {"sqlite_autoincrement": True},
     )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    id: Mapped[int] = mapped_column(ID_TYPE, primary_key=True)
     # Length limits are enforced once, in app/schemas (EntryInput); the columns stay plain Text.
     term: Mapped[str] = mapped_column(Text, nullable=False)
     meaning: Mapped[str | None] = mapped_column(Text)
