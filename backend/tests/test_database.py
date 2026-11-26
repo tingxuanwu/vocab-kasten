@@ -18,10 +18,11 @@ from app.config import (
 )
 from app.database import make_engine
 from app.main import create_app
-from tests.conftest import fingerprint, sqlite_url
+from tests.conftest import fingerprint, sqlite_only, sqlite_url
 
 PASSWORD = "s3cret"
-MISSING_DRIVER_URL = f"postgresql+psycopg://vocab:{PASSWORD}@localhost/vocab"
+# PyMySQL, a MySQL driver: a real SQLAlchemy driver this project never installs.
+MISSING_DRIVER_URL = f"mysql+pymysql://vocab:{PASSWORD}@localhost/vocab"
 
 
 @pytest.fixture
@@ -33,9 +34,9 @@ def clean_env(monkeypatch):
 
 
 @pytest.fixture
-def psycopg_is_not_installed():
-    if find_spec("psycopg") is not None:
-        pytest.fail("These tests rely on psycopg not being installed; uninstall it or pick another driver")
+def pymysql_is_not_installed():
+    if find_spec("pymysql") is not None:
+        pytest.fail("These tests rely on pymysql not being installed; uninstall it or pick another driver")
 
 
 def startup_error(monkeypatch, value: str) -> ConfigurationError:
@@ -52,6 +53,7 @@ def full_traceback(error: BaseException) -> str:
 # SQLite setup
 
 
+@sqlite_only
 def test_foreign_keys_are_on_for_every_new_connection(client):
     engine = client.app.state.engine
 
@@ -171,9 +173,9 @@ def test_unparseable_database_url_fails_with_an_example(clean_env):
     assert "sqlite:///data/vocabkasten.db" in str(error)
 
 
-def test_unparseable_database_url_does_not_echo_a_password(clean_env):
-    # SQLAlchemy reads this one as a PostgreSQL URL without host; either way the password stays hidden.
-    error = startup_error(clean_env, f"postgresql://vocab:{PASSWORD}@")
+def test_odd_database_url_does_not_echo_a_password(clean_env):
+    # SQLAlchemy reads this one as a URL without host; either way the password stays hidden.
+    error = startup_error(clean_env, f"mysql+pymysql://vocab:{PASSWORD}@")
 
     assert DATABASE_URL_ENV in str(error)
     assert PASSWORD not in str(error)
@@ -196,15 +198,15 @@ def test_unknown_dialect_fails_and_names_it(clean_env):
     assert "unknown database dialect 'nosuchdb'" in str(error)
 
 
-def test_missing_driver_fails_and_names_it(clean_env, psycopg_is_not_installed):
+def test_missing_driver_fails_and_names_it(clean_env, pymysql_is_not_installed):
     error = startup_error(clean_env, MISSING_DRIVER_URL)
 
     assert DATABASE_URL_ENV in str(error)
-    assert "'psycopg'" in str(error)
-    assert "Only SQLite is supported out of the box" in str(error)
+    assert "'pymysql'" in str(error)
+    assert "Supported: SQLite (sqlite:///data/vocabkasten.db) and PostgreSQL (postgresql+psycopg://" in str(error)
 
 
-def test_missing_driver_error_hides_the_password(clean_env, psycopg_is_not_installed):
+def test_missing_driver_error_hides_the_password(clean_env, pymysql_is_not_installed):
     error = startup_error(clean_env, MISSING_DRIVER_URL)
 
     assert "vocab:***@localhost" in str(error)
@@ -214,7 +216,7 @@ def test_missing_driver_error_hides_the_password(clean_env, psycopg_is_not_insta
 
 
 def test_missing_driver_stops_uvicorn_before_serving_without_printing_the_password(
-    tmp_path, psycopg_is_not_installed
+    tmp_path, pymysql_is_not_installed
 ):
     # Port 0: if the app ever started, it would bind a free port instead of a real one.
     env = {DATABASE_URL_ENV: MISSING_DRIVER_URL, "PATH": ""}
@@ -230,7 +232,36 @@ def test_missing_driver_stops_uvicorn_before_serving_without_printing_the_passwo
 
     assert result.returncode != 0
     assert "ConfigurationError" in output
-    assert "psycopg" in output
+    assert "pymysql" in output
+    assert "Application startup complete" not in output
+    assert PASSWORD not in output
+
+
+def test_postgres_url_is_accepted_without_connecting(clean_env):
+    # The driver (psycopg) is installed, so the URL passes the startup checks. Nothing connects
+    # until the app starts, so no server is needed here.
+    clean_env.setenv(DATABASE_URL_ENV, f"postgresql+psycopg://vocab:{PASSWORD}@db.invalid:5432/vocab")
+
+    url = Settings.from_env().database_url
+
+    assert (url.get_backend_name(), url.get_driver_name(), url.host) == ("postgresql", "psycopg", "db.invalid")
+
+
+def test_unreachable_postgres_fails_at_startup_without_printing_the_password(tmp_path):
+    # Port 1 on this machine: nothing listens there, so the connection is refused at once.
+    env = {DATABASE_URL_ENV: f"postgresql+psycopg://vocab:{PASSWORD}@127.0.0.1:1/vocab", "PATH": ""}
+    result = subprocess.run(
+        [sys.executable, "-m", "uvicorn", "app.main:app", "--port", "0"],
+        cwd=BACKEND_DIR,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    output = result.stdout + result.stderr
+
+    assert result.returncode != 0
+    assert "OperationalError" in output
     assert "Application startup complete" not in output
     assert PASSWORD not in output
 

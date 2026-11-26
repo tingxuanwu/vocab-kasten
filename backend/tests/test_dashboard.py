@@ -12,7 +12,7 @@ from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 
 from app.models import ReviewEvent
 from app.services.dashboard import week_dates, weekly_stats
@@ -332,12 +332,7 @@ def test_reviewed_this_week_is_zero_exactly_when_every_count_is_zero(client, clo
 
 def database_snapshot(session_factory) -> dict:
     with session_factory() as session:
-        tables = [
-            row[0]
-            for row in session.execute(
-                text("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
-            )
-        ]
+        tables = sorted(inspect(session.get_bind()).get_table_names())
         return {
             table: session.execute(text(f'SELECT * FROM "{table}" ORDER BY 1')).all()
             for table in tables
