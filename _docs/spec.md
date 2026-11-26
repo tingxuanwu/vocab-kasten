@@ -76,8 +76,10 @@ English.
 
 -   A Docker image that runs the whole app: FastAPI serves the API and
     the built frontend from one origin, with SQLite in a volume (owner
-    decision 2026-11-26, #48). PostgreSQL and Docker Compose are the
-    planned next steps.
+    decision 2026-11-26, #48).
+-   PostgreSQL as a second supported database, chosen by the database
+    URL (#50). SQLite stays the default. Docker Compose is the planned
+    next step.
 
 ### Explicitly excluded from the MVP
 
@@ -96,7 +98,7 @@ English.
 -   Graph databases, microservices, message queues, or distributed
     architecture.
 -   PostgreSQL, AWS deployment, and production cloud infrastructure for
-    this MVP. (Docker was added after the MVP; see above.)
+    this MVP. (Docker and PostgreSQL were added after the MVP; see above.)
 
 These are scope decisions for the MVP, not claims that such capabilities
 could never be useful.
@@ -437,10 +439,13 @@ Integration principles:
 
 ### Database
 
--   SQLite for MVP persistence.
+-   SQLite for MVP persistence, and the default.
+-   PostgreSQL is supported too (added after the MVP, #50), through the
+    `psycopg` driver. The database URL alone chooses the database.
 -   Use SQLAlchemy models and a clear database/session configuration.
--   Keep database-specific assumptions limited so a later migration to
-    PostgreSQL remains feasible.
+-   Keep database-specific code limited to what each database needs,
+    such as SQLite's foreign-key setting and 64-bit IDs (`BIGINT` in
+    PostgreSQL). The backend tests run on both.
 
 ### Testing
 
@@ -475,7 +480,8 @@ Integration principles:
 
 The MVP does not require AWS or another cloud deployment target,
 PostgreSQL, Docker Compose, microservices, message queues, or graph
-databases. A Docker image was added after the MVP (see Packaging).
+databases. A Docker image and PostgreSQL support were added after the
+MVP (see Packaging and Database).
 
 ## 11. Suggested repository structure
 

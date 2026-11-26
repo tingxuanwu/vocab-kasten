@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError, StatementError
 from app.config import BACKEND_DIR, Settings
 from app.main import create_app
 from app.models import ReviewEvent, VocabularyEntry
-from tests.conftest import sqlite_url
+from tests.conftest import CHECK_VIOLATION, FOREIGN_KEY_VIOLATION, sqlite_url
 
 T0 = datetime(2026, 11, 1, 9, 30, tzinfo=UTC)
 
@@ -214,7 +214,7 @@ def test_review_event_with_another_result_is_rejected_by_the_database(db, result
     # Raw SQL bypasses SQLAlchemy and Pydantic, so only a database constraint can stop it.
     entry = make_entry(db)
 
-    with pytest.raises(IntegrityError, match="CHECK constraint failed"):
+    with pytest.raises(IntegrityError, match=CHECK_VIOLATION):
         db.execute(
             text(
                 "INSERT INTO review_events (vocabulary_entry_id, reviewed_at, result, next_interval_days) "
@@ -243,7 +243,7 @@ def test_entries_get_different_ids_and_a_deleted_id_is_not_reused(db):
 def test_review_event_for_an_unknown_entry_fails_and_stores_nothing(db):
     db.add(ReviewEvent(vocabulary_entry_id=999, reviewed_at=T0, result="again", next_interval_days=1))
 
-    with pytest.raises(IntegrityError, match="FOREIGN KEY"):
+    with pytest.raises(IntegrityError, match=FOREIGN_KEY_VIOLATION):
         db.commit()
     db.rollback()
 
@@ -373,7 +373,8 @@ def test_timestamp_in_another_zone_is_stored_as_the_same_instant_in_utc(db, sess
 
     assert stored.created_at == datetime(2026, 11, 1, 9, 30, tzinfo=UTC)
     assert stored.created_at.tzinfo is UTC
-    assert raw.startswith("2026-11-01 09:30:00")
+    # Stored without an offset. SQLite returns the raw value as text, PostgreSQL as a naive datetime.
+    assert str(raw).startswith("2026-11-01 09:30:00")
 
 
 def test_saving_a_timestamp_without_timezone_raises(db):
@@ -449,7 +450,7 @@ def test_each_check_constraint_is_in_the_table_sql_on_a_new_database(settings, d
     [("interval_days", 0), ("interval_days", -1), ("consecutive_remembered", -1)],
 )
 def test_zero_or_negative_entry_schedule_is_rejected_by_the_database(db, column, value):
-    with pytest.raises(IntegrityError, match="CHECK constraint failed"):
+    with pytest.raises(IntegrityError, match=CHECK_VIOLATION):
         insert_entry_sql(db, **{column: value})
     db.rollback()
 
@@ -461,7 +462,7 @@ def test_zero_or_negative_entry_schedule_is_rejected_by_the_database(db, column,
 def test_zero_or_negative_review_interval_is_rejected_by_the_database(db, column, value):
     entry = make_entry(db)
 
-    with pytest.raises(IntegrityError, match="CHECK constraint failed"):
+    with pytest.raises(IntegrityError, match=CHECK_VIOLATION):
         insert_event_sql(db, entry.id, **{column: value})
     db.rollback()
 
@@ -471,7 +472,7 @@ def test_zero_or_negative_review_interval_is_rejected_by_the_database(db, column
 def test_raw_update_to_a_zero_interval_is_rejected_and_the_value_is_kept(db, session_factory):
     entry = make_entry(db, meaning="apples", interval_days=7)
 
-    with pytest.raises(IntegrityError, match="CHECK constraint failed"):
+    with pytest.raises(IntegrityError, match=CHECK_VIOLATION):
         db.execute(text("UPDATE vocabulary_entries SET interval_days = 0 WHERE id = :id"), {"id": entry.id})
     db.rollback()
 
@@ -482,7 +483,7 @@ def test_raw_update_to_a_zero_interval_is_rejected_and_the_value_is_kept(db, ses
 def test_raw_update_to_a_negative_count_is_rejected_and_the_value_is_kept(db, session_factory):
     entry = make_entry(db, meaning="apples", interval_days=7, consecutive_remembered=2)
 
-    with pytest.raises(IntegrityError, match="CHECK constraint failed"):
+    with pytest.raises(IntegrityError, match=CHECK_VIOLATION):
         db.execute(
             text("UPDATE vocabulary_entries SET consecutive_remembered = -1 WHERE id = :id"),
             {"id": entry.id},
@@ -500,7 +501,7 @@ def test_raw_update_to_a_zero_review_interval_is_rejected_and_the_value_is_kept(
     entry = make_entry(db, meaning="apples", interval_days=7)
     event = make_event(db, entry, previous_interval_days=3, next_interval_days=7)
 
-    with pytest.raises(IntegrityError, match="CHECK constraint failed"):
+    with pytest.raises(IntegrityError, match=CHECK_VIOLATION):
         db.execute(text(f"UPDATE review_events SET {column} = 0 WHERE id = :id"), {"id": event.id})
     db.rollback()
 
@@ -512,7 +513,7 @@ def test_raw_update_to_a_zero_review_interval_is_rejected_and_the_value_is_kept(
 def test_zero_interval_saved_through_the_orm_is_rejected_and_not_stored(db):
     db.add(VocabularyEntry(term="Äpfel", created_at=T0, updated_at=T0, interval_days=0))
 
-    with pytest.raises(IntegrityError, match="CHECK constraint failed"):
+    with pytest.raises(IntegrityError, match=CHECK_VIOLATION):
         db.commit()
     db.rollback()
 
@@ -527,7 +528,7 @@ def test_zero_review_interval_saved_through_the_orm_is_rejected_and_not_stored(d
         ReviewEvent(vocabulary_entry_id=entry.id, reviewed_at=T0, result="remembered", **values)
     )
 
-    with pytest.raises(IntegrityError, match="CHECK constraint failed"):
+    with pytest.raises(IntegrityError, match=CHECK_VIOLATION):
         db.commit()
     db.rollback()
 

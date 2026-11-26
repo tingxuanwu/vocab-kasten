@@ -47,16 +47,30 @@ Then open http://localhost:8000. How requests are answered (`app/frontend.py`):
 - A missing file (the last part of the path has a dot, such as `/assets/old.js`) is a 404
 - Any other path is a page URL (`/review`, `/vocabulary/3`) and gets `index.html` with status 200, which is never cached. The frontend's router then shows the page, or its own "Page not found" for unknown URLs
 
+### Running on PostgreSQL
+
+SQLite is the default. To use PostgreSQL instead, set `VOCABKASTEN_DATABASE_URL` to a PostgreSQL URL with the `psycopg` driver (installed with the backend). Nothing else changes. For a local PostgreSQL in Docker:
+
+```sh
+docker run -d --name vocabkasten-postgres \
+  -e POSTGRES_USER=vocab -e POSTGRES_PASSWORD=vocab -e POSTGRES_DB=vocabkasten \
+  -p 5432:5432 -v vocabkasten-pgdata:/var/lib/postgresql/data postgres:17-alpine
+
+VOCABKASTEN_DATABASE_URL=postgresql+psycopg://vocab:vocab@localhost:5432/vocabkasten uv run uvicorn app.main:app --port 8000
+```
+
+`make run` works the same way with the variable set. The tables are created on the first start, as with SQLite. The URL's parts are `postgresql+psycopg://<user>:<password>@<host>:<port>/<database>`. The `POSTGRES_*` variables only apply the first time the container starts on an empty volume. `docker stop vocabkasten-postgres` and `docker start vocabkasten-postgres` stop it and start it again, keeping the data.
+
 ## Configuration
 
 | Environment variable | Default | Meaning |
 | --- | --- | --- |
-| `VOCABKASTEN_DATABASE_URL` | `sqlite:///data/vocabkasten.db` (relative to `backend/`, so `backend/data/vocabkasten.db`) | [SQLAlchemy database URL](https://docs.sqlalchemy.org/en/20/core/engines.html#database-urls). A relative SQLite path (three slashes) is resolved against `backend/`, not the shell's folder. An absolute path takes four slashes: `sqlite:////home/me/vocab.db`. Query parameters such as `?timeout=30` are passed to SQLAlchemy. Missing folders of a SQLite file are created on startup. Spaces around the value are ignored; an empty value, an in-memory SQLite database or a database whose driver isn't installed stops the server at startup |
+| `VOCABKASTEN_DATABASE_URL` | `sqlite:///data/vocabkasten.db` (relative to `backend/`, so `backend/data/vocabkasten.db`) | [SQLAlchemy database URL](https://docs.sqlalchemy.org/en/20/core/engines.html#database-urls). A relative SQLite path (three slashes) is resolved against `backend/`, not the shell's folder. An absolute path takes four slashes: `sqlite:////home/me/vocab.db`. Query parameters such as `?timeout=30` are passed to SQLAlchemy. Missing folders of a SQLite file are created on startup. Spaces around the value are ignored; an empty value, an in-memory SQLite database or a database whose driver isn't installed stops the server at startup. PostgreSQL: `postgresql+psycopg://user:password@host:5432/database`, see [Running on PostgreSQL](#running-on-postgresql). If PostgreSQL can't be reached, startup fails |
 | `VOCABKASTEN_CORS_ORIGINS` | `http://localhost:8080` (the frontend dev server) | Comma-separated list of allowed browser origins. Spaces around commas are ignored. An empty value allows no origins |
 | `VOCABKASTEN_FRONTEND_DIR` | unset (serve only the API) | The built frontend folder to serve next to the API, usually `../frontend/dist`. See [Serving the built frontend](#serving-the-built-frontend). A relative path is resolved against `backend/`. Startup fails if the folder has no `index.html` (not built yet) or the value is empty |
 | `VOCABKASTEN_CLOCK_OFFSET_FILE` | unset (the real time) | **Test-only, set only by the end-to-end setup (`e2e/playwright.config.ts`). Never set it for real use.** Path to a file holding a whole number of seconds (0 or more). `get_now()` adds it to the real UTC time and reads the file again on every call, so the E2E tests can move a running backend's time forward. A missing or empty file means 0. Any other content (a negative number, a decimal, text) makes every request that needs the time fail with an error naming the variable |
 
-SQLite is the only supported database in the MVP. The code keeps SQLite-specific setup to SQLite URLs, so another database could later be added by installing its driver and setting the URL, but nothing else is installed or tested. Passwords in the URL are never shown in errors or in the settings' `repr`.
+Supported databases: SQLite and PostgreSQL (#50). SQLite-specific setup (foreign keys on, creating the file's folder) only runs for SQLite URLs. IDs are 64-bit on both: `INTEGER` in SQLite, `BIGINT` in PostgreSQL. Other databases would need their driver installed and aren't tested. Passwords in the URL are never shown in errors or in the settings' `repr`.
 
 The old variable `VOCABKASTEN_DATABASE_PATH` was replaced by `VOCABKASTEN_DATABASE_URL` and is rejected: if it is set, startup fails and shows the equivalent `sqlite:///<path>` URL, even when `VOCABKASTEN_DATABASE_URL` is set too.
 
@@ -71,6 +85,15 @@ uv run pytest
 From the repo root, `make test` runs these tests and then the frontend tests.
 
 Each test uses its own temporary database, so the tests never create or change the development database.
+
+To run the same tests on PostgreSQL, set `VOCABKASTEN_TEST_DATABASE_URL` to a database for tests only. Its name must end in `_test`, because every table in it is dropped before each test; any other name stops the run. With the container from [Running on PostgreSQL](#running-on-postgresql):
+
+```sh
+docker exec vocabkasten-postgres psql -U vocab -d vocabkasten -c 'CREATE DATABASE vocabkasten_test'   # once
+VOCABKASTEN_TEST_DATABASE_URL=postgresql+psycopg://vocab:vocab@localhost:5432/vocabkasten_test uv run pytest
+```
+
+The header of the run says which database is used. The few tests about SQLite itself (its file, `PRAGMA`s, table SQL) are skipped there. Checks of the database's own error text accept both wordings (`CHECK_VIOLATION`, `FOREIGN_KEY_VIOLATION` in `conftest.py`).
 
 Fixtures in `tests/conftest.py`:
 

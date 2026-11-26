@@ -98,7 +98,7 @@ The tasks below assume the recommended option. Changing a decision changes the t
 
 ## 3. Prioritized backlog
 
-Tasks are listed in implementation order. Issues were filed by priority, P0 first, so issue numbers follow priority rather than this order. T04 has issue #39. T14 has issue #43. T24 has issue #46. T25 has issue #48.
+Tasks are listed in implementation order. Issues were filed by priority, P0 first, so issue numbers follow priority rather than this order. T04 has issue #39. T14 has issue #43. T24 has issue #46. T25 has issue #48. T26 has issue #50.
 
 - **P0:** the MVP does not work without it.
 - **P1:** the spec requires it, but the app works without it.
@@ -131,6 +131,7 @@ Tasks are listed in implementation order. Issues were filed by priority, P0 firs
 | T23 | [#36](https://github.com/tingxuanwu/vocab-kasten/issues/36) | Makefile: one command each to run, test and lint | P2 | Tooling | T01, T03, T12 |
 | T24 | [#46](https://github.com/tingxuanwu/vocab-kasten/issues/46) | Static frontend build that the backend can serve. Does F1 and absorbs T15 (#13) | P1 | Frontend | T13, T14 |
 | T25 | [#48](https://github.com/tingxuanwu/vocab-kasten/issues/48) | Docker image: backend serves the frontend, SQLite in a volume. Done together with the owner, step by step, without the PM/Engineer/QA subagents | P1 | Backend, tooling | T24 |
+| T26 | [#50](https://github.com/tingxuanwu/vocab-kasten/issues/50) | PostgreSQL: the backend runs on Postgres as well as SQLite; backend tests on both. Done together with the owner, step by step | P1 | Backend | T25 |
 
 **Order, not dependency:** T18 comes after T06 and before T07. It only needs T05, but it changes `app/config.py`, `app/database.py` and `tests/conftest.py`, which T07 to T10 build on, so it goes in before the endpoints. T18 was filed after the others, so its ID is out of order in this table. T19 comes after T18 and before T09: it only needs T05, but T09 is the first task that writes review events and intervals above 1 (T07 and T08 only write 1 or null, through the scheduling service), so the contract, schemas and database should reject invalid intervals by then. Its ID is out of order for the same reason. T20 only needs T07 and can go in any time after it. It was filed later as a follow-up from #5, so it is listed last.
 

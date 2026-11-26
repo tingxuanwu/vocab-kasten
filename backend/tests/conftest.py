@@ -10,14 +10,25 @@ from pathlib import Path
 os.environ["VOCABKASTEN_DATABASE_URL"] = f"sqlite:///{Path(tempfile.mkdtemp()) / 'import-guard.db'}"
 os.environ.pop("VOCABKASTEN_DATABASE_PATH", None)
 
+# Optional: run the database tests against another database, such as PostgreSQL (#50). Unset, every
+# test gets its own temporary SQLite file. Set, the tests that use the `settings`, `client` or `db`
+# fixtures run on this database instead, and every table in it is dropped before each test, so it
+# must be a database for tests only: its name has to end in "_test". Tests about SQLite itself
+# (its file, PRAGMAs, table SQL) are skipped.
+TEST_DATABASE_URL_ENV = "VOCABKASTEN_TEST_DATABASE_URL"
+TEST_DATABASE_URL = os.environ.get(TEST_DATABASE_URL_ENV, "").strip() or None
+
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from sqlalchemy.orm import Session, sessionmaker  # noqa: E402
 
+from sqlalchemy import make_url  # noqa: E402
+
+from app import models  # noqa: E402, F401  (registers the tables, so drop_all knows them)
 from app.clock import get_now  # noqa: E402
 from app.config import DEFAULT_DATABASE_PATH, Settings  # noqa: E402
-from app.database import init_db, make_engine, make_session_factory  # noqa: E402
+from app.database import Base, init_db, make_engine, make_session_factory  # noqa: E402
 from app.main import create_app  # noqa: E402
 
 ALLOWED_ORIGIN = "http://localhost:8080"
@@ -51,15 +62,49 @@ def sqlite_url(path: Path) -> str:
     return f"sqlite:///{path}"
 
 
+def pytest_configure(config: pytest.Config) -> None:
+    if TEST_DATABASE_URL is None:
+        return
+    name = make_url(TEST_DATABASE_URL).database or ""
+    if not name.endswith("_test"):
+        pytest.exit(
+            f"{TEST_DATABASE_URL_ENV} names the database '{name}'. The tests drop every table in it, "
+            f"so its name must end in '_test', for example vocabkasten_test",
+            returncode=4,
+        )
+
+
+def pytest_report_header() -> str:
+    if TEST_DATABASE_URL is None:
+        return "database: a temporary SQLite file per test"
+    return f"database: {make_url(TEST_DATABASE_URL).render_as_string(hide_password=True)} ({TEST_DATABASE_URL_ENV})"
+
+
+ON_SQLITE = TEST_DATABASE_URL is None
+# The database's own error text differs: SQLite says "CHECK constraint failed: <name>", PostgreSQL
+# 'violates check constraint "<name>"'. Tests match either.
+CHECK_VIOLATION = "CHECK constraint failed|violates check constraint"
+FOREIGN_KEY_VIOLATION = "FOREIGN KEY constraint failed|violates foreign key constraint"
+sqlite_only = pytest.mark.skipif(not ON_SQLITE, reason=f"about SQLite itself; {TEST_DATABASE_URL_ENV} is set")
+
+
 @pytest.fixture
 def database_path(tmp_path: Path) -> Path:
     """The test's temporary SQLite file, for tests that open it directly with sqlite3."""
+    if not ON_SQLITE:
+        pytest.skip(f"opens the SQLite file directly; {TEST_DATABASE_URL_ENV} is set")
     return tmp_path / "test.db"
 
 
 @pytest.fixture
-def settings(database_path: Path) -> Settings:
-    return Settings(database_url=sqlite_url(database_path), cors_origins=[ALLOWED_ORIGIN])
+def settings(tmp_path: Path) -> Settings:
+    if ON_SQLITE:
+        return Settings(database_url=sqlite_url(tmp_path / "test.db"), cors_origins=[ALLOWED_ORIGIN])
+    # Start every test from an empty database, as a new SQLite file would.
+    engine = make_engine(TEST_DATABASE_URL)
+    Base.metadata.drop_all(engine)
+    engine.dispose()
+    return Settings(database_url=TEST_DATABASE_URL, cors_origins=[ALLOWED_ORIGIN])
 
 
 class Clock:

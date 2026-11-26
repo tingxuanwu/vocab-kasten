@@ -9,7 +9,7 @@ from sqlalchemy import CheckConstraint, Enum, ForeignKey, Integer
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
-from app.models.types import UTCDateTime
+from app.models.types import ID_TYPE, UTCDateTime
 
 if TYPE_CHECKING:
     from app.models.vocabulary_entry import VocabularyEntry
@@ -31,9 +31,9 @@ class ReviewEvent(Base):
         {"sqlite_autoincrement": True},
     )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    id: Mapped[int] = mapped_column(ID_TYPE, primary_key=True)
     vocabulary_entry_id: Mapped[int] = mapped_column(
-        Integer,
+        ID_TYPE,
         ForeignKey("vocabulary_entries.id", ondelete="CASCADE"),
         nullable=False,
         index=True,

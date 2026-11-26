@@ -392,16 +392,36 @@ def test_invalid_body_is_checked_before_the_entry(client, session_factory, incom
 # --- Submit a review: one transaction ----------------------------------------
 
 
+def make_review_event_inserts_fail(db) -> None:
+    """Add a trigger that rejects every new review event with an IntegrityError saying "test"."""
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(
+            text(
+                "CREATE OR REPLACE FUNCTION fail_insert() RETURNS trigger AS $$ BEGIN "
+                "RAISE EXCEPTION 'test' USING ERRCODE = 'integrity_constraint_violation'; "
+                "END $$ LANGUAGE plpgsql"
+            )
+        )
+        db.execute(
+            text(
+                "CREATE TRIGGER fail_review_events BEFORE INSERT ON review_events "
+                "FOR EACH ROW EXECUTE FUNCTION fail_insert()"
+            )
+        )
+    else:
+        db.execute(
+            text(
+                "CREATE TRIGGER fail_review_events BEFORE INSERT ON review_events "
+                "BEGIN SELECT RAISE(ABORT, 'test'); END"
+            )
+        )
+    db.commit()
+
+
 def test_failed_event_insert_leaves_the_schedule_unchanged(
     client, clock, db, session_factory, strasse
 ):
-    db.execute(
-        text(
-            "CREATE TRIGGER fail_review_events BEFORE INSERT ON review_events "
-            "BEGIN SELECT RAISE(ABORT, 'test'); END"
-        )
-    )
-    db.commit()
+    make_review_event_inserts_fail(db)
     clock.advance(days=1)
 
     with pytest.raises(IntegrityError, match="test"):
@@ -420,13 +440,7 @@ def test_failed_event_insert_leaves_the_schedule_unchanged(
 def test_failed_event_insert_returns_500_without_a_stack_trace(
     client, clock, db, session_factory, strasse
 ):
-    db.execute(
-        text(
-            "CREATE TRIGGER fail_review_events BEFORE INSERT ON review_events "
-            "BEGIN SELECT RAISE(ABORT, 'test'); END"
-        )
-    )
-    db.commit()
+    make_review_event_inserts_fail(db)
     clock.advance(days=1)
     quiet = TestClient(client.app, raise_server_exceptions=False)
 

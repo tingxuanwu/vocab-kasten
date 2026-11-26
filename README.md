@@ -4,7 +4,7 @@
 
 A personal vocabulary notebook for people learning German: save a word the moment you meet it, add the meaning later, and review it with simple spaced repetition.
 
-VocabKasten is a web app with a React frontend and a FastAPI backend that stores everything in a local SQLite file.
+VocabKasten is a web app with a React frontend and a FastAPI backend that stores everything in a local SQLite file, or in PostgreSQL.
 
 ## What it does
 
@@ -21,7 +21,7 @@ Not part of the MVP (see [`_docs/spec.md`](_docs/spec.md), section 4): AI-genera
 ## Tech stack
 
 - Frontend: React, TypeScript, TanStack Router and Query, Vite, Tailwind CSS, Vitest. A single-page app that renders in the browser. Package manager: npm.
-- Backend: Python, FastAPI, Pydantic, SQLAlchemy, SQLite, pytest. Dependencies are managed with [uv](https://docs.astral.sh/uv/).
+- Backend: Python, FastAPI, Pydantic, SQLAlchemy, SQLite or PostgreSQL (psycopg), pytest. Dependencies are managed with [uv](https://docs.astral.sh/uv/).
 
 ## Architecture
 
@@ -96,7 +96,7 @@ Environment variables the code reads, and nothing else:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `VOCABKASTEN_DATABASE_URL` | `sqlite:///data/vocabkasten.db` (relative to `backend/`) | Backend. SQLAlchemy database URL; only SQLite is supported. |
+| `VOCABKASTEN_DATABASE_URL` | `sqlite:///data/vocabkasten.db` (relative to `backend/`) | Backend. SQLAlchemy database URL: SQLite, or PostgreSQL as `postgresql+psycopg://user:password@host:5432/database` (see [`backend/README.md`](backend/README.md), "Running on PostgreSQL"). |
 | `VOCABKASTEN_CORS_ORIGINS` | `http://localhost:8080` | Backend. Comma-separated list of browser origins allowed to call the API. |
 | `VITE_API_BASE_URL` | `/api` (through the dev proxy) | Frontend. Base URL of the API, for example `http://localhost:8000/api`. |
 
@@ -131,7 +131,7 @@ make lint                      # ESLint and tsc --noEmit
 make test-e2e                  # Playwright end-to-end tests (same as: cd e2e && npm test)
 ```
 
-The backend has unit tests for the scheduling rules with a fixed clock, API integration tests that each use their own temporary SQLite file, a contract test that compares `openapi.yaml` with the generated schema, and a test of the delete cascade. The frontend has Vitest tests of the HTTP client, the components, and the error page shown when a page fails. The testing standards are in [`_docs/testing-standards.md`](_docs/testing-standards.md).
+The backend has unit tests for the scheduling rules with a fixed clock, API integration tests that each use their own temporary SQLite file, a contract test that compares `openapi.yaml` with the generated schema, and a test of the delete cascade. The same backend tests also run on PostgreSQL when `VOCABKASTEN_TEST_DATABASE_URL` is set; see [`backend/README.md`](backend/README.md), "Test". The frontend has Vitest tests of the HTTP client, the components, and the error page shown when a page fails. The testing standards are in [`_docs/testing-standards.md`](_docs/testing-standards.md).
 
 End-to-end tests with Playwright live in their own package, `e2e/`, beside `backend/` and `frontend/`. Four journeys (capture then complete a word, review a due card, Again versus Remembered, delete updating the list and the dashboard), an axe accessibility scan of the four pages, and routing checks (a page opened by its URL or reloaded shows its own title and current navigation link; an unknown URL shows the 404 page) run in Chromium against the real frontend, backend and a new temporary SQLite database. `make test-e2e` starts both servers itself, on ports 8000 and 8080, so stop `make run` first; it never touches the development database. Before the first run: `make install`, then `cd e2e && npm ci && npx playwright install chromium` (add `--with-deps` if system libraries are missing). The backend's time is moved forward through a test-only clock offset file (`VOCABKASTEN_CLOCK_OFFSET_FILE`, see [`backend/README.md`](backend/README.md)).
 
@@ -148,7 +148,7 @@ The first frontend prototype was generated with Lovable; development then moved 
 ## Known limits
 
 - No authentication or user accounts: there is one learner, and anyone who can reach the API can read and change all data.
-- SQLite only, in one file, with no migrations. Tables are created at startup, so a schema change means deleting the file.
+- No migrations: tables are created at startup, so a schema change means deleting the SQLite file or dropping the PostgreSQL tables.
 - No hosting yet: it runs on a laptop, with the two dev servers or as one Docker container. There is no access control, so don't expose the container to the internet (see the first point).
 - The dashboard week is the calendar week, Monday to Sunday, in the browser's time zone.
 - There is no import of existing words.
@@ -157,4 +157,4 @@ The first frontend prototype was generated with Lovable; development then moved 
 
 As of 2026-11-13 the MVP is implemented end to end: the frontend runs on the real backend, and every endpoint in `openapi.yaml` exists. GitHub Actions CI runs the backend and frontend checks. Playwright end-to-end tests exist and run in CI as a report-only job; they become a required check after a week of passing runs.
 
-Since 2026-11-26 the app also runs as one Docker image. Next steps: PostgreSQL and Docker Compose, integration and end-to-end tests against the containers, then deployment. Also possible: importing words and database migrations. The full backlog and follow-ups are in [`_docs/tasks.md`](_docs/tasks.md).
+Since 2026-11-26 the app also runs as one Docker image. The backend also runs on PostgreSQL (#50). Next steps: Docker Compose with PostgreSQL, integration and end-to-end tests against the containers, then deployment. Also possible: importing words and database migrations. The full backlog and follow-ups are in [`_docs/tasks.md`](_docs/tasks.md).

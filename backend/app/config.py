@@ -20,6 +20,8 @@ DEFAULT_DATABASE_URL = make_url(f"sqlite:///{DEFAULT_DATABASE_PATH}")
 DEFAULT_CORS_ORIGINS = ("http://localhost:8080",)
 
 EXAMPLE_DATABASE_URL = "sqlite:///data/vocabkasten.db"
+EXAMPLE_POSTGRES_URL = "postgresql+psycopg://user:password@localhost:5432/vocabkasten"
+SUPPORTED_DATABASES = f"SQLite ({EXAMPLE_DATABASE_URL}) and PostgreSQL ({EXAMPLE_POSTGRES_URL})"
 
 
 class ConfigurationError(Exception):
@@ -79,7 +81,7 @@ def resolve_database_url(value: str | URL) -> URL:
     except NoSuchModuleError:
         raise ConfigurationError(
             f"{DATABASE_URL_ENV}={_masked(url)} names the unknown database dialect "
-            f"'{url.get_backend_name()}'. Only SQLite is supported, for example {EXAMPLE_DATABASE_URL}"
+            f"'{url.get_backend_name()}'. Supported: {SUPPORTED_DATABASES}"
         ) from None
     try:
         dialect.import_dbapi()
@@ -87,7 +89,7 @@ def resolve_database_url(value: str | URL) -> URL:
         driver = error.name or url.get_driver_name()
         raise ConfigurationError(
             f"{DATABASE_URL_ENV}={_masked(url)} needs the database driver '{driver}', which isn't "
-            f"installed. Only SQLite is supported out of the box"
+            f"installed. Supported: {SUPPORTED_DATABASES}"
         ) from None
 
     if dialect.name == "sqlite":
