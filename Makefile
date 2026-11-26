@@ -3,14 +3,15 @@
 # Tools: uv (backend) and npm (frontend). `make install` checks that both exist.
 
 .DEFAULT_GOAL := help
-.PHONY: help install run-backend run-frontend run test lint build
+.PHONY: help install run-backend run-frontend run test test-e2e lint build
 
 ROOT := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 BACKEND := $(ROOT)backend
 FRONTEND := $(ROOT)frontend
+E2E := $(ROOT)e2e
 
 help: ## Show this list of targets
-	@grep -E '^[a-z-]+:.*## ' $(firstword $(MAKEFILE_LIST)) | \
+	@grep -E '^[a-z0-9-]+:.*## ' $(firstword $(MAKEFILE_LIST)) | \
 		awk -F ':.*## ' '{ printf "  make %-14s %s\n", $$1, $$2 }'
 
 install: ## Install backend (uv sync) and frontend (npm ci) dependencies
@@ -47,6 +48,11 @@ test: ## Run backend tests (pytest), then frontend tests (vitest); fail if eithe
 	(cd "$(BACKEND)" && uv run pytest) || rc=1; \
 	(cd "$(FRONTEND)" && npm test) || rc=1; \
 	exit $$rc
+
+# Starts its own backend (on a temporary database) and frontend on ports 8000 and 8080, so
+# stop `make run` first. Needs `npm ci` in frontend/ and e2e/, and `npx playwright install chromium`.
+test-e2e: ## Run the Playwright end-to-end tests (e2e/); starts both servers itself
+	cd "$(E2E)" && npm test
 
 lint: ## Run frontend lint (eslint), then the type check (tsc); fail if either fails
 	@rc=0; \

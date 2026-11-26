@@ -37,6 +37,7 @@ From the repo root, `make run-backend` does the same (and `make run` starts the 
 | --- | --- | --- |
 | `VOCABKASTEN_DATABASE_URL` | `sqlite:///data/vocabkasten.db` (relative to `backend/`, so `backend/data/vocabkasten.db`) | [SQLAlchemy database URL](https://docs.sqlalchemy.org/en/20/core/engines.html#database-urls). A relative SQLite path (three slashes) is resolved against `backend/`, not the shell's folder. An absolute path takes four slashes: `sqlite:////home/me/vocab.db`. Query parameters such as `?timeout=30` are passed to SQLAlchemy. Missing folders of a SQLite file are created on startup. Spaces around the value are ignored; an empty value, an in-memory SQLite database or a database whose driver isn't installed stops the server at startup |
 | `VOCABKASTEN_CORS_ORIGINS` | `http://localhost:8080` (the frontend dev server) | Comma-separated list of allowed browser origins. Spaces around commas are ignored. An empty value allows no origins |
+| `VOCABKASTEN_CLOCK_OFFSET_FILE` | unset (the real time) | **Test-only, set only by the end-to-end setup (`e2e/playwright.config.ts`). Never set it for real use.** Path to a file holding a whole number of seconds (0 or more). `get_now()` adds it to the real UTC time and reads the file again on every call, so the E2E tests can move a running backend's time forward. A missing or empty file means 0. Any other content (a negative number, a decimal, text) makes every request that needs the time fail with an error naming the variable |
 
 SQLite is the only supported database in the MVP. The code keeps SQLite-specific setup to SQLite URLs, so another database could later be added by installing its driver and setting the URL, but nothing else is installed or tested. Passwords in the URL are never shown in errors or in the settings' `repr`.
 
@@ -66,7 +67,7 @@ Fixtures in `tests/conftest.py`:
 ```
 app/
   main.py       app factory: CORS, startup, /api router
-  clock.py      get_now dependency: the only place that reads the real clock (UTC)
+  clock.py      get_now dependency: the only place that reads the real clock (UTC), plus the test-only offset
   config.py     settings from environment variables, database URL checks, ConfigurationError
   database.py   engine, SQLite-only setup (foreign keys, file folder), sessions, get_db dependency
   models/       SQLAlchemy models: vocabulary_entries and review_events, UTC timestamp column type
@@ -87,6 +88,7 @@ tests/
   test_models.py   tables, constraints (incl. interval and count checks), cascade deletes, text and timestamps
   test_schemas.py  validation, JSON output and the match with openapi.yaml
   test_scheduling.py  scheduling rules with a fixed `now`, no database
+  test_clock.py  get_now with and without the test-only clock offset file (#43)
   test_contract.py  openapi.yaml against the schema FastAPI generates, with mutation tests that prove differences are reported
 ```
 

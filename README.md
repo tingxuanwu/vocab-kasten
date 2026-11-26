@@ -58,6 +58,7 @@ The ports are fixed: the backend uses 8000 and the frontend uses 8080.
 | `make run-backend` | Start the API on http://localhost:8000 |
 | `make run-frontend` | Start the dev server on http://localhost:8080 (proxies /api to port 8000) |
 | `make test` | Run backend tests (pytest), then frontend tests (vitest); fail if either fails |
+| `make test-e2e` | Run the Playwright end-to-end tests (e2e/); starts both servers itself |
 | `make lint` | Run frontend lint (eslint), then the type check (tsc); fail if either fails |
 | `make build` | Build the frontend |
 
@@ -99,11 +100,14 @@ make test                      # backend and frontend
 cd backend && uv run pytest    # backend only
 cd frontend && npm test        # frontend only
 make lint                      # ESLint and tsc --noEmit
+make test-e2e                  # Playwright end-to-end tests (same as: cd e2e && npm test)
 ```
 
 The backend has unit tests for the scheduling rules with a fixed clock, API integration tests that each use their own temporary SQLite file, a contract test that compares `openapi.yaml` with the generated schema, and a test of the delete cascade. The frontend has Vitest tests of the HTTP client and the components. The testing standards are in [`_docs/testing-standards.md`](_docs/testing-standards.md).
 
-GitHub Actions CI runs the backend and frontend checks as two separate jobs on every pull request and every push to `main`. There are no end-to-end browser tests yet (see Status and roadmap).
+End-to-end tests with Playwright live in their own package, `e2e/`, beside `backend/` and `frontend/`. Four journeys (capture then complete a word, review a due card, Again versus Remembered, delete updating the list and the dashboard) and an axe accessibility scan of the four pages run in Chromium against the real frontend, backend and a new temporary SQLite database. `make test-e2e` starts both servers itself, on ports 8000 and 8080, so stop `make run` first; it never touches the development database. Before the first run: `make install`, then `cd e2e && npm ci && npx playwright install chromium` (add `--with-deps` if system libraries are missing). The backend's time is moved forward through a test-only clock offset file (`VOCABKASTEN_CLOCK_OFFSET_FILE`, see [`backend/README.md`](backend/README.md)).
+
+GitHub Actions CI runs the backend and frontend checks as two separate jobs on every pull request and every push to `main`. A third job, `e2e`, runs the Playwright suite and uploads its HTML report; it is report-only for now, so a red `e2e` job doesn't fail the run.
 
 ## How this project is built
 
@@ -123,6 +127,6 @@ The first frontend prototype was generated with Lovable; development then moved 
 
 ## Status and roadmap
 
-As of 2026-11-13 the MVP is implemented end to end: the frontend runs on the real backend, and every endpoint in `openapi.yaml` exists. GitHub Actions CI runs the backend and frontend checks. One MVP item from the spec is not done yet and is deferred: automated end-to-end tests.
+As of 2026-11-13 the MVP is implemented end to end: the frontend runs on the real backend, and every endpoint in `openapi.yaml` exists. GitHub Actions CI runs the backend and frontend checks. Playwright end-to-end tests exist and run in CI as a report-only job; they become a required check after a week of passing runs.
 
 Possible next steps include importing words, database migrations, and a personal production setup. The full backlog and follow-ups are in [`_docs/tasks.md`](_docs/tasks.md).

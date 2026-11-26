@@ -96,7 +96,7 @@
   --accent-foreground: oklch(0.24 0.03 255);
   --destructive: oklch(0.55 0.19 28);
   --destructive-foreground: oklch(0.98 0 0);
-  --success: oklch(0.55 0.11 155);
+  --success: oklch(0.52 0.11 155);
   --success-foreground: oklch(0.98 0 0);
   --border: oklch(0.86 0.025 85);
   --input: oklch(0.86 0.025 85);

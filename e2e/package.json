@@ -1,0 +1,15 @@
+{
+  "name": "vocabkasten-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Playwright end-to-end tests for VocabKasten: the real frontend, backend and database together (T14, #43)",
+  "scripts": {
+    "test": "playwright test",
+    "report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.0",
+    "@playwright/test": "1.65.1",
+    "@types/node": "24.19.4"
+  }
+}
