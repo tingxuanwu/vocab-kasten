@@ -80,6 +80,14 @@ ENV VOCABKASTEN_DATABASE_URL=sqlite:////data/vocabkasten.db \
 # Documents the port; `docker run -p` is what actually opens it.
 EXPOSE 8000
 
+# "Healthy" once the app answers a request that also reads the database, so
+# `docker compose up --wait`, `docker ps` and tests can tell "started" from
+# "ready". Python's own urllib, because the slim image has no curl; it fails
+# (exit 1) on errors and non-2xx answers. Every second while starting, then
+# every 30 s.
+HEALTHCHECK --interval=30s --timeout=3s --start-period=30s --start-interval=1s --retries=3 \
+    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/dashboard', timeout=2)"]
+
 # --host 0.0.0.0: accept connections from outside the container. uvicorn's
 # default, 127.0.0.1, would only accept them from inside it.
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
