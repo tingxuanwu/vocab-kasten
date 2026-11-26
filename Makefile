@@ -3,7 +3,7 @@
 # Tools: uv (backend) and npm (frontend). `make install` checks that both exist.
 
 .DEFAULT_GOAL := help
-.PHONY: help install run-backend run-frontend run test test-e2e lint build
+.PHONY: help install run-backend run-frontend run test test-e2e lint build docker-build docker-run
 
 ROOT := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 BACKEND := $(ROOT)backend
@@ -62,3 +62,9 @@ lint: ## Run frontend lint (eslint), then the type check (tsc); fail if either f
 
 build: ## Build the frontend
 	cd "$(FRONTEND)" && npm run build
+
+docker-build: ## Build the Docker image `vocabkasten` (frontend and backend in one image)
+	docker build -t vocabkasten "$(ROOT)"
+
+docker-run: ## Run the Docker image on http://localhost:8000, data in the volume `vocabkasten-data`; Ctrl-C stops it
+	docker run --rm -p 8000:8000 -v vocabkasten-data:/data --name vocabkasten vocabkasten

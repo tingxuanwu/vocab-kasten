@@ -14,3 +14,9 @@ __pycache__/
 *.db-shm
 *.sqlite
 *.sqlite3
+
+# Environment files hold local settings and secrets (database passwords, API keys).
+# Only the example file, with placeholder values, is committed.
+.env
+.env.*
+!.env.example

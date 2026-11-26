@@ -72,6 +72,13 @@ English.
 -   Backend and end-to-end testing.
 -   GitHub Actions continuous integration.
 
+### Added after the MVP
+
+-   A Docker image that runs the whole app: FastAPI serves the API and
+    the built frontend from one origin, with SQLite in a volume (owner
+    decision 2026-11-26, #48). PostgreSQL and Docker Compose are the
+    planned next steps.
+
 ### Explicitly excluded from the MVP
 
 -   Live LLM/API-generated meanings, explanations, examples,
@@ -88,8 +95,8 @@ English.
 -   Complex or adaptive spaced-repetition algorithms.
 -   Graph databases, microservices, message queues, or distributed
     architecture.
--   PostgreSQL, AWS deployment, Docker, and production cloud
-    infrastructure for this MVP.
+-   PostgreSQL, AWS deployment, and production cloud infrastructure for
+    this MVP. (Docker was added after the MVP; see above.)
 
 These are scope decisions for the MVP, not claims that such capabilities
 could never be useful.
@@ -445,6 +452,15 @@ Integration principles:
     completing it and making it review-eligible, review scheduling, and
     deletion with review-event cascade.
 
+### Packaging
+
+-   One Docker image, built in two stages: Node builds the frontend into
+    static files, then a Python image runs the backend with uvicorn and
+    serves those files. Page URLs fall back to `index.html`; `/api` paths
+    and missing files stay a 404.
+-   Settings come from environment variables with defaults in the image.
+    The SQLite file lives in a volume mounted at `/data`.
+
 ### Continuous integration
 
 -   GitHub Actions should run the automated test suite on pushes and
@@ -458,8 +474,8 @@ Integration principles:
 ### Excluded infrastructure
 
 The MVP does not require AWS or another cloud deployment target,
-PostgreSQL, Docker, Docker Compose, microservices, message queues, or
-graph databases.
+PostgreSQL, Docker Compose, microservices, message queues, or graph
+databases. A Docker image was added after the MVP (see Packaging).
 
 ## 11. Suggested repository structure
 
