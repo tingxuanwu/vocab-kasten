@@ -129,7 +129,7 @@ Tasks are listed in implementation order. Issues were filed by priority, P0 firs
 | T21 | No issue yet | Review empty state explains that new words are due the next day | P2 | Frontend | T13 |
 | T22 | No issue yet | Dashboard wording: words reviewed vs. reviews per day | P2 | Frontend | T13 |
 | T23 | [#36](https://github.com/tingxuanwu/vocab-kasten/issues/36) | Makefile: one command each to run, test and lint | P2 | Tooling | T01, T03, T12 |
-| T24 | [#46](https://github.com/tingxuanwu/vocab-kasten/issues/46) | Static frontend build that the backend can serve. Does F1; proposed to absorb T15 (#13) | P1 | Frontend | T13, T14 |
+| T24 | [#46](https://github.com/tingxuanwu/vocab-kasten/issues/46) | Static frontend build that the backend can serve. Does F1 and absorbs T15 (#13) | P1 | Frontend | T13, T14 |
 
 **Order, not dependency:** T18 comes after T06 and before T07. It only needs T05, but it changes `app/config.py`, `app/database.py` and `tests/conftest.py`, which T07 to T10 build on, so it goes in before the endpoints. T18 was filed after the others, so its ID is out of order in this table. T19 comes after T18 and before T09: it only needs T05, but T09 is the first task that writes review events and intervals above 1 (T07 and T08 only write 1 or null, through the scheduling service), so the contract, schemas and database should reject invalid intervals by then. Its ID is out of order for the same reason. T20 only needs T07 and can go in any time after it. It was filed later as a follow-up from #5, so it is listed last.
 
@@ -1685,7 +1685,7 @@ Docs
 
 ### T15: Remove Lovable leftovers ([#13](https://github.com/tingxuanwu/vocab-kasten/issues/13))
 
-**Priority:** P1. **Depends on:** T13. **Proposed 2026-11-26:** fold this task into T24 (#46), which rewrites the same files (`__root.tsx`, the Lovable error reporting, `frontend/AGENTS.md`). If the owner agrees, #13 is closed when T24 passes QA; until then this section stands.
+**Priority:** P1. **Depends on:** T13. **Folded into T24 (#46)** on 2026-11-26 (owner decision): T24 rewrites the same files (`__root.tsx`, the Lovable error reporting, `frontend/AGENTS.md`) and covers these criteria. #13 is closed when T24 passes QA.
 
 ## Goal
 
@@ -2074,7 +2074,7 @@ Decided by the owner on 2026-11-13. The task's assumptions stand:
 
 ### T24: Static frontend build that the backend can serve ([#46](https://github.com/tingxuanwu/vocab-kasten/issues/46))
 
-**Priority:** P1. **Depends on:** T13 (#10), T14 (#43), both done. Groomed 2026-11-26. Does F1 (replace the Lovable Vite config) and, if the owner agrees (question 2), absorbs T15 (#13). It is the first step of the owner's Docker plan (2026-11-26): a two-stage Dockerfile in which FastAPI serves these files (the next issue, not filed yet), then Postgres, docker-compose, integration and E2E tests against the container, deploy and CD.
+**Priority:** P1. **Depends on:** T13 (#10), T14 (#43), both done. Groomed 2026-11-26. Does F1 (replace the Lovable Vite config) and absorbs T15 (#13), which is closed when this task passes QA (owner decision 2026-11-26). It is the first step of the owner's Docker plan (2026-11-26): a two-stage Dockerfile in which FastAPI serves these files (the next issue, not filed yet), then Postgres, docker-compose, integration and E2E tests against the container, deploy and CD.
 
 ## Goal
 
@@ -2149,10 +2149,11 @@ Removing Start and Lovable (F1, and T15 if question 2 is yes)
 - [ ] `src/server.ts`, `src/start.ts`, `src/lib/error-capture.ts`, `src/lib/error-page.ts` and `src/lib/lovable-error-reporting.ts` are deleted, and nothing imports them
 - [ ] `src/routes/__root.tsx` has no `shellComponent`, `Scripts`, `reportLovableError` or `twitter:site` `@Lovable`. The route files no longer set `ssr: false`
 - [ ] `src/routeTree.gen.ts` is regenerated and no longer declares `@tanstack/react-start`
+- [ ] `frontend/.lovable/` is deleted (owner approved, 2026-11-26)
 - [ ] `vite.config.ts` lists its plugins explicitly, keeps the `/api` proxy, and has no comments about Lovable, Workers or edge compression. `eslint.config.js` no longer refers to TanStack Start
 - [ ] `frontend/AGENTS.md` has no Lovable block. Its architecture notes are kept, and the `ssr: false` note becomes: the app is a client-only SPA, `npm run build` writes static files to `frontend/dist/`, and in development Vite forwards `/api` to the backend
 - [ ] The root `README.md` (Tech stack line), `frontend/README.md` and `frontend/src/routes/README.md` say TanStack Router rather than TanStack Start, and the README states where the build output goes
-- [ ] Searching the repository for "lovable", case-insensitive and excluding `node_modules/`, `.git/` and `_docs/`, finds only `frontend/.lovable/` (question 3) and the history sentence in the root `README.md`, which is kept on purpose
+- [ ] Searching the repository for "lovable", case-insensitive and excluding `node_modules/`, `.git/` and `_docs/`, finds only the history sentence in the root `README.md`, which is kept on purpose
 - [ ] `_docs/tasks.md` §1 "Current state" (Frontend, Tooling and Docs rows) describes the new build
 
 ## Out of scope
@@ -2162,7 +2163,6 @@ Removing Start and Lovable (F1, and T15 if question 2 is yes)
 - Postgres, docker-compose, deployment and a CD workflow: later issues in the owner's order, not filed
 - Running the E2E suite against the built files in CI: part of the "integration and E2E tests" step against the container, after the Docker issue
 - Server-side rendering or prerendering pages for search engines: a personal app with no public pages
-- Deleting `frontend/.lovable/`: its file asks that the owner be consulted (question 3)
 - The 7 existing `react-refresh` lint warnings
 - Follow-ups F14 and F15
 
@@ -2176,13 +2176,13 @@ Removing Start and Lovable (F1, and T15 if question 2 is yes)
 - Commit separately: (1) the build switch (config, `index.html`, `main.tsx`, root route, dependencies), (2) removing the Lovable files and updating the docs, (3) the new E2E and error-page tests
 - Expected effort: 1.5 to 2.5 hours. The prototype took the build switch to green in under an hour; the docs and tests are the rest
 
-## Open questions for the owner
+## Decisions (owner, 2026-11-26)
 
-1. Approach: plain Vite + TanStack Router (option C, recommended, drops TanStack Start), or keep TanStack Start in SPA mode (option B, a smaller config change, but it keeps the Lovable package and needs a fix for the wrong current navigation link after a deep link)?
-2. Fold #13 (T15) into this task and close #13 when this task passes QA? This task rewrites the same files either way, and #13's criteria that remain are only `frontend/AGENTS.md` and a final search
-3. `frontend/.lovable/` (`project.json` and `north-star/north-star.md`, which asks to be kept unless the owner agrees): delete it in this task, or keep it?
-4. Unknown page URLs such as `/does-not-exist` show the app's 404 page with HTTP status 200, the normal behaviour of an SPA fallback. Is that acceptable for the Docker issue too, or should the FastAPI server return status 404 for paths that are not app routes (which means keeping a route list on the server)?
-5. Spec §4 and §10 still exclude Docker and Postgres. Update them in the Docker issue (recommended, when Docker arrives), or now, as a separate docs commit?
+1. Approach: plain Vite + TanStack Router (option C). TanStack Start is dropped
+2. #13 (T15) is folded into this task and closed when this task passes QA
+3. `frontend/.lovable/` is deleted in this task (owner approved, so its "ask before deleting" note is satisfied). Add a criterion check: the folder is gone
+4. Unknown page URLs answering with the app's 404 page and HTTP status 200 is acceptable for now. Whether FastAPI returns a real 404 for non-route paths is decided when the Docker issue is groomed
+5. Spec §4 and §10 are updated in the Docker issue
 
 ## 5. GitHub Issues
 
