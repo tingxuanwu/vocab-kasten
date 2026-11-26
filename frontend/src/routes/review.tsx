@@ -13,7 +13,6 @@ import {
 import { btn, ErrorNote, Loading } from "@/components/AppShell";
 
 export const Route = createFileRoute("/review")({
-  ssr: false,
   head: () => ({
     meta: [
       { title: "Review — VocabKasten" },
