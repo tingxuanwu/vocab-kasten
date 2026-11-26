@@ -13,8 +13,8 @@ export function shouldRetryQuery(failureCount: number, error: unknown): boolean 
 }
 
 export const getRouter = () => {
-  // One client per request: a module-level QueryClient leaks cached data between SSR requests.
-  // Mutations keep TanStack's default of no retry.
+  // One client per router, created with it: every router (the app's in main.tsx, or one a test
+  // creates) starts with an empty cache. Mutations keep TanStack's default of no retry.
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: shouldRetryQuery } } });
 
   const router = createRouter({

@@ -20,7 +20,7 @@ Not part of the MVP (see [`_docs/spec.md`](_docs/spec.md), section 4): AI-genera
 
 ## Tech stack
 
-- Frontend: React, TypeScript, TanStack Start, Router and Query, Vite, Tailwind CSS, Vitest. Package manager: npm.
+- Frontend: React, TypeScript, TanStack Router and Query, Vite, Tailwind CSS, Vitest. A single-page app that renders in the browser. Package manager: npm.
 - Backend: Python, FastAPI, Pydantic, SQLAlchemy, SQLite, pytest. Dependencies are managed with [uv](https://docs.astral.sh/uv/).
 
 ## Architecture
@@ -49,6 +49,8 @@ make run
 Then open http://localhost:8080. The database starts empty (there is no seed data) and is created at `backend/data/vocabkasten.db` when the backend starts. Press Ctrl-C to stop both servers.
 
 The ports are fixed: the backend uses 8000 and the frontend uses 8080.
+
+`make build` writes the frontend as a static site to `frontend/dist/` (`index.html`, hashed assets in `assets/`, `favicon.ico`, `robots.txt`). Nothing serves it yet apart from `cd frontend && npm run preview`, which serves it on http://localhost:4173 and forwards `/api` to the backend; see [`frontend/README.md`](frontend/README.md).
 
 | Command | What it does |
 | --- | --- |

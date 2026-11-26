@@ -5,21 +5,21 @@
 
 ## 1. Repository assessment
 
-### Current state (updated 2026-11-09)
+### Current state (updated 2026-11-26)
 
 Update this table when an issue changes what exists. It replaces the status table that used to be in `_docs/testing-standards.md` §0. Don't record test counts here; QA reports them on each issue.
 
 | Area | State |
 | --- | --- |
-| Frontend | React 19, TypeScript (`strict`), TanStack Start, Router and Query, Vite 8, Tailwind, Radix/shadcn UI. The UI is largely complete. All data access goes through `VocabService` (`src/services/types.ts`). The app runs on the backend: `src/services/index.ts` selects the HTTP client (`src/services/http.ts`, #9), with nothing in `localStorage` (#10). `src/services/mock.ts` is an in-memory test double for component tests, and `scheduler.ts` is gone; scheduling lives in the backend (#10). Finished review cards no longer come back (#1) |
+| Frontend | React 19, TypeScript (`strict`), TanStack Router and Query, Vite 8, Tailwind, Radix/shadcn UI. A client-only single-page app: `index.html` loads `src/main.tsx`, and nothing renders on a server. TanStack Start, its Lovable Vite config and nitro were removed (T24, #46). The UI is largely complete. All data access goes through `VocabService` (`src/services/types.ts`). The app runs on the backend: `src/services/index.ts` selects the HTTP client (`src/services/http.ts`, #9), with nothing in `localStorage` (#10). `src/services/mock.ts` is an in-memory test double for component tests, and `scheduler.ts` is gone; scheduling lives in the backend (#10). Finished review cards no longer come back (#1) |
 | Frontend tooling | Vitest tests pass. `npx tsc --noEmit` passes. `npm run lint` exits 0 (7 `react-refresh` warnings remain). `npm` is the package manager; only `package-lock.json` exists (#11) |
 | Backend | FastAPI, SQLAlchemy, SQLite, pytest, managed with `uv`. Done: skeleton (#2), models and schemas (#3), scheduling (#4), database URL (#19), entries create/get/list/search (#5), update/delete (#6), interval constraints (#21), review queue, submission and events (#7), dashboard (#8). All MVP endpoints in `openapi.yaml` exist |
 | Integration | HTTP client `createHttpService` and the Vite dev proxy for `/api` to port 8000 done (#9). The app runs on the backend: every page reads and writes through the HTTP client, queries retry once for temporary failures, and pages show their errors when the backend is down (#10) |
 | Contract test | `backend/tests/test_contract.py` compares `openapi.yaml` with the generated schema and runs with `uv run pytest` (#12) |
 | End-to-end tests | Playwright suite in the root `e2e/` package (T14, #43): 4 journeys and an axe scan of the four pages, run with `make test-e2e` (or `cd e2e && npm test`) against the real backend on a temporary SQLite file. The backend's time moves through the test-only `VOCABKASTEN_CLOCK_OFFSET_FILE` |
 | CI | `.github/workflows/ci.yml` (T04, #39): a `backend` job and a `frontend` job on every pull request and push to `main`, plus a report-only `e2e` job (`continue-on-error: true`) that runs Playwright (T14, #43) |
-| Tooling | `Makefile` at the repo root (T23, #36): `make install`, `make run` (both dev servers), `make test`, `make test-e2e` (T14, #43), `make lint`, `make build`; `make help` lists them |
-| Docs | `_docs/` is current. No root README yet (#14, re-groomed 2026-11-13). `frontend/AGENTS.md` still describes Lovable (#13); `frontend/README.md` does too (#14) |
+| Tooling | `Makefile` at the repo root (T23, #36): `make install`, `make run` (both dev servers), `make test`, `make test-e2e` (T14, #43), `make lint`, `make build`; `make help` lists them. `make build` (`npm run build`) writes a static site to `frontend/dist/`: `index.html`, hashed assets in `assets/`, `favicon.ico` and `robots.txt`, servable by any static file server that falls back to `index.html`; `npm run preview` serves it on port 4173 (T24, #46). Nothing serves it in production yet |
+| Docs | `_docs/` is current. Root `README.md` (#14). `frontend/AGENTS.md`, `frontend/README.md` and `frontend/src/routes/README.md` describe the client-only build; the Lovable notes and `frontend/.lovable/` are gone (T24, #46, which absorbed #13). The only mention of Lovable outside `_docs/` is the history sentence in the root README |
 
 ### Original assessment, 2026-11-07
 
