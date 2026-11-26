@@ -4,7 +4,6 @@ import { queryKeys, services } from "@/services";
 import { btn, ErrorNote, Loading } from "@/components/AppShell";
 
 export const Route = createFileRoute("/")({
-  ssr: false,
   head: () => ({
     meta: [
       { title: "Dashboard — VocabKasten" },

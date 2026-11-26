@@ -5,21 +5,21 @@
 
 ## 1. Repository assessment
 
-### Current state (updated 2026-11-09)
+### Current state (updated 2026-11-26)
 
 Update this table when an issue changes what exists. It replaces the status table that used to be in `_docs/testing-standards.md` §0. Don't record test counts here; QA reports them on each issue.
 
 | Area | State |
 | --- | --- |
-| Frontend | React 19, TypeScript (`strict`), TanStack Start, Router and Query, Vite 8, Tailwind, Radix/shadcn UI. The UI is largely complete. All data access goes through `VocabService` (`src/services/types.ts`). The app runs on the backend: `src/services/index.ts` selects the HTTP client (`src/services/http.ts`, #9), with nothing in `localStorage` (#10). `src/services/mock.ts` is an in-memory test double for component tests, and `scheduler.ts` is gone; scheduling lives in the backend (#10). Finished review cards no longer come back (#1) |
+| Frontend | React 19, TypeScript (`strict`), TanStack Router and Query, Vite 8, Tailwind, Radix/shadcn UI. A client-only single-page app: `index.html` loads `src/main.tsx`, and nothing renders on a server. TanStack Start, its Lovable Vite config and nitro were removed (T24, #46). The UI is largely complete. All data access goes through `VocabService` (`src/services/types.ts`). The app runs on the backend: `src/services/index.ts` selects the HTTP client (`src/services/http.ts`, #9), with nothing in `localStorage` (#10). `src/services/mock.ts` is an in-memory test double for component tests, and `scheduler.ts` is gone; scheduling lives in the backend (#10). Finished review cards no longer come back (#1) |
 | Frontend tooling | Vitest tests pass. `npx tsc --noEmit` passes. `npm run lint` exits 0 (7 `react-refresh` warnings remain). `npm` is the package manager; only `package-lock.json` exists (#11) |
 | Backend | FastAPI, SQLAlchemy, SQLite, pytest, managed with `uv`. Done: skeleton (#2), models and schemas (#3), scheduling (#4), database URL (#19), entries create/get/list/search (#5), update/delete (#6), interval constraints (#21), review queue, submission and events (#7), dashboard (#8). All MVP endpoints in `openapi.yaml` exist |
 | Integration | HTTP client `createHttpService` and the Vite dev proxy for `/api` to port 8000 done (#9). The app runs on the backend: every page reads and writes through the HTTP client, queries retry once for temporary failures, and pages show their errors when the backend is down (#10) |
 | Contract test | `backend/tests/test_contract.py` compares `openapi.yaml` with the generated schema and runs with `uv run pytest` (#12) |
-| End-to-end tests | Playwright suite in the root `e2e/` package (T14, #43): 4 journeys and an axe scan of the four pages, run with `make test-e2e` (or `cd e2e && npm test`) against the real backend on a temporary SQLite file. The backend's time moves through the test-only `VOCABKASTEN_CLOCK_OFFSET_FILE` |
+| End-to-end tests | Playwright suite in the root `e2e/` package (T14, #43): 4 journeys, an axe scan of the four pages and routing checks for direct loads, reloads and unknown URLs (`routing.spec.ts`, T24, #46), run with `make test-e2e` (or `cd e2e && npm test`) against the real backend on a temporary SQLite file. The backend's time moves through the test-only `VOCABKASTEN_CLOCK_OFFSET_FILE` |
 | CI | `.github/workflows/ci.yml` (T04, #39): a `backend` job and a `frontend` job on every pull request and push to `main`, plus a report-only `e2e` job (`continue-on-error: true`) that runs Playwright (T14, #43) |
-| Tooling | `Makefile` at the repo root (T23, #36): `make install`, `make run` (both dev servers), `make test`, `make test-e2e` (T14, #43), `make lint`, `make build`; `make help` lists them |
-| Docs | `_docs/` is current. No root README yet (#14, re-groomed 2026-11-13). `frontend/AGENTS.md` still describes Lovable (#13); `frontend/README.md` does too (#14) |
+| Tooling | `Makefile` at the repo root (T23, #36): `make install`, `make run` (both dev servers), `make test`, `make test-e2e` (T14, #43), `make lint`, `make build`; `make help` lists them. `make build` (`npm run build`) writes a static site to `frontend/dist/`: `index.html`, hashed assets in `assets/`, `favicon.ico` and `robots.txt`, servable by any static file server that falls back to `index.html`; `npm run preview` serves it on port 4173 (T24, #46). Nothing serves it in production yet |
+| Docs | `_docs/` is current. Root `README.md` (#14). `frontend/AGENTS.md`, `frontend/README.md` and `frontend/src/routes/README.md` describe the client-only build; the Lovable notes and `frontend/.lovable/` are gone (T24, #46, which absorbed #13). The only mention of Lovable outside `_docs/` is the history sentence in the root README |
 
 ### Original assessment, 2026-11-07
 
@@ -98,7 +98,7 @@ The tasks below assume the recommended option. Changing a decision changes the t
 
 ## 3. Prioritized backlog
 
-Tasks are listed in implementation order. Issues were filed by priority, P0 first, so issue numbers follow priority rather than this order. T04 has issue #39. T14 has issue #43.
+Tasks are listed in implementation order. Issues were filed by priority, P0 first, so issue numbers follow priority rather than this order. T04 has issue #39. T14 has issue #43. T24 has issue #46.
 
 - **P0:** the MVP does not work without it.
 - **P1:** the spec requires it, but the app works without it.
@@ -129,6 +129,7 @@ Tasks are listed in implementation order. Issues were filed by priority, P0 firs
 | T21 | No issue yet | Review empty state explains that new words are due the next day | P2 | Frontend | T13 |
 | T22 | No issue yet | Dashboard wording: words reviewed vs. reviews per day | P2 | Frontend | T13 |
 | T23 | [#36](https://github.com/tingxuanwu/vocab-kasten/issues/36) | Makefile: one command each to run, test and lint | P2 | Tooling | T01, T03, T12 |
+| T24 | [#46](https://github.com/tingxuanwu/vocab-kasten/issues/46) | Static frontend build that the backend can serve. Does F1 and absorbs T15 (#13) | P1 | Frontend | T13, T14 |
 
 **Order, not dependency:** T18 comes after T06 and before T07. It only needs T05, but it changes `app/config.py`, `app/database.py` and `tests/conftest.py`, which T07 to T10 build on, so it goes in before the endpoints. T18 was filed after the others, so its ID is out of order in this table. T19 comes after T18 and before T09: it only needs T05, but T09 is the first task that writes review events and intervals above 1 (T07 and T08 only write 1 or null, through the scheduling service), so the contract, schemas and database should reject invalid intervals by then. Its ID is out of order for the same reason. T20 only needs T07 and can go in any time after it. It was filed later as a follow-up from #5, so it is listed last.
 
@@ -138,7 +139,7 @@ Tasks are listed in implementation order. Issues were filed by priority, P0 firs
 
 | ID | Follow-up | Reason |
 | --- | --- | --- |
-| F1 | Replace `@lovable.dev/vite-tanstack-config` with a direct Vite and TanStack Start setup | Riskier than the MVP needs; the app builds with it today |
+| F1 | Replace `@lovable.dev/vite-tanstack-config` with a direct Vite and TanStack Start setup | Riskier than the MVP needs; the app builds with it today. **Moved into T24 (#46)** on 2026-11-26: a static build needs it. T24 uses plain Vite and TanStack Router, without TanStack Start |
 | F2 | Adopt Alembic migrations | Required before anyone stores real data, such as the owner's own vocabulary, because `create_all` cannot change existing tables. See D2. Do this before adding real vocabulary; without it, a schema change means deleting the database. |
 | F3 | Import words from browser `localStorage` into the database | Only worthwhile if someone has real data in the mock |
 | F4 | Remind, without blocking, when a captured word is already in the collection | Owner request, 2026-11-08. Spec §6.1 lets the learner decide what one entry is, so duplicates stay allowed. Frontend only, using the existing search; after #10, optionally #23 for umlaut spellings. Also to decide: whether the reminder covers editing a term so it matches another entry, not only capture (raised in #6, where `PUT` allows it) |
@@ -148,7 +149,7 @@ Tasks are listed in implementation order. Issues were filed by priority, P0 firs
 | F8 | Limit a review session to about 20 cards, then end it with an encouraging card such as "You just reviewed 20 words! Way to go!" and two choices: start another session if due words remain, or stop | Owner request, 2026-11-09. Today a session is the whole due queue (`routes/review.tsx`), so a large batch of new words makes one very long session. The queue order (most overdue first, #7) decides which 20 come first. To decide when grooming: the exact size and whether it is a setting; whether a 20-card session takes the first 20 from `GET /api/review-queue` in the frontend or the backend gets a `limit` parameter; how "Again" cards count; and how the end card relates to the existing "Nice work!" screen and "Review again" practice round (F6). Optionally later: a cap on new cards per day. Changes spec §5.4 and §6.5, so the spec is updated in the same task. After #10 |
 | F9 | Accept only real IANA zone names for the dashboard's `timezone`: today `localtime` and `Factory` return 200 because the check also reads the system zone folder, so the result can differ by machine. Check against the `tzdata` package's list instead | From #8's QA, 2026-11-09. Harmless today (the frontend sends the browser's IANA name). Small backend change plus tests. A repeated `?timezone=` using one of the values goes to #12's contract notes |
 | F10 | Protect the app before any shared or public deployment: an access gate at the hosting layer, or real accounts | No authentication in the MVP (spec §4). Only needed if someone else could reach the app |
-| F11 | Personal production setup with Docker Compose, separate from development: built frontend behind a reverse proxy that forwards `/api` (like the dev proxy), backend without reload, and its own database in a volume, configured by environment variables; development keeps its own database | Owner wants to run it as a personal app and practise dev vs. prod. Needs F1 first (the Lovable build config targets Cloudflare by default) and F2 first (so updates keep the data). After #10 |
+| F11 | Personal production setup, separate from development: one Docker image in which FastAPI serves the built frontend and `/api` from one origin (no reverse proxy), the backend without reload, and its own database in a named volume, configured by environment variables; development keeps its own database | Owner wants to run it as a personal app and practise dev vs. prod. **Revised 2026-11-26:** the owner's Docker plan replaces the reverse-proxy idea. Order: two-stage Dockerfile with SQLite (the next issue after T24, not filed yet), then Postgres, docker-compose, integration and E2E tests against the container, deploy, CD. Needs T24 (#46) first (static build; it replaces F1) and F2 before real data is stored (so updates keep the data) |
 | F12 | User accounts: register, log in and log out with session cookies (`HttpOnly`, same origin through the proxy), passwords hashed with a vetted library (e.g. argon2), every entry owned by a user, and each user sees only their own data. Not included at first: password reset by email, third-party login, email verification | Owner decision 2026-11-09: post-MVP feature, also as practice. Not in the MVP (spec §4), so add an Accounts section to the spec first. Needs #10 and F2 first (a new `users` table and `user_id` on entries, keeping existing words by assigning them to the first account); can come before or after F11: a local production setup on your own machine doesn't need login, only a shared or public one does (F10). Tests per `_docs/testing-standards.md` §9 (401 without login, 404 for another user's entries). Covers the "real accounts" option of F10 |
 | F13 | Warn when an entry was changed in another window or tab since it was loaded, instead of the last save silently winning | Proposed during #10's grooming, 2026-11-09; owner agreed it is a follow-up. Today the last save wins (#10). Needs a way to detect the change, such as comparing `updated_at` on save |
 | F14 | Stop the console 404 after deleting an entry: remove the entry's detail query (`removeQueries` on `queryKeys.entry(id)`) before navigating away, plus a test that the detail endpoint isn't called again after a delete | Found in the owner's manual test of #10, 2026-11-11. After a delete the open detail page refetches the deleted entry and the browser console logs `GET /api/entries/{id} 404`. Harmless: no toast, no visible error, and the 404 is the correct answer. Owner decided to leave it for now; re-check after the MVP |
@@ -1684,7 +1685,7 @@ Docs
 
 ### T15: Remove Lovable leftovers ([#13](https://github.com/tingxuanwu/vocab-kasten/issues/13))
 
-**Priority:** P1. **Depends on:** T13.
+**Priority:** P1. **Depends on:** T13. **Folded into T24 (#46)** on 2026-11-26 (owner decision): T24 rewrites the same files (`__root.tsx`, the Lovable error reporting, `frontend/AGENTS.md`) and covers these criteria. #13 is closed when T24 passes QA.
 
 ## Goal
 
@@ -2071,6 +2072,118 @@ Decided by the owner on 2026-11-13. The task's assumptions stand:
 4. `make build` only builds, without running lint or tests first.
 5. `make install` uses `npm ci`.
 
+### T24: Static frontend build that the backend can serve ([#46](https://github.com/tingxuanwu/vocab-kasten/issues/46))
+
+**Priority:** P1. **Depends on:** T13 (#10), T14 (#43), both done. Groomed 2026-11-26. Does F1 (replace the Lovable Vite config) and absorbs T15 (#13), which is closed when this task passes QA (owner decision 2026-11-26). It is the first step of the owner's Docker plan (2026-11-26): a two-stage Dockerfile in which FastAPI serves these files (the next issue, not filed yet), then Postgres, docker-compose, integration and E2E tests against the container, deploy and CD.
+
+## Goal
+
+`npm run build` writes a plain static site to `frontend/dist/` (`index.html`, hashed assets, `favicon.ico`, `robots.txt`), which works from any static file server that falls back to `index.html`. Nothing renders on a server and nothing from Lovable or Cloudflare is left in the build. Development, unit tests, lint, the type check, the E2E suite and CI keep working.
+
+## Approach (recommended, question 1)
+
+Drop TanStack Start and build a client-only app with plain Vite and TanStack Router. Option B, keeping Start in SPA mode, is the fallback. All three options were tried in a scratch copy on 2026-11-26 (no repository files changed):
+
+| Option | What `npm run build` writes | Result |
+| --- | --- | --- |
+| A. Today: Lovable config, SSR, nitro | `.output/public/` (assets, `favicon.ico`, `robots.txt`, `_headers`) and a Cloudflare Worker in `.output/server/`, also `.wrangler/` | **No `index.html`.** Needs a server-side JavaScript runtime |
+| B. Lovable config with `nitro: false` and `tanstackStart.spa: { enabled: true, prerender: { outputPath: "/index.html" } }` | `dist/client/index.html` plus assets, and an unused `dist/server/` | Works with a static server, and all 5 E2E tests pass against it. **But the shell is prerendered at `/`:** it contains the Dashboard's `<title>` and header. On a direct load of `/vocabulary` or `/review`, the Primary navigation keeps marking **Dashboard** as the current page (`aria-current="page"` and its highlighted style) after load and reload, because hydration doesn't fix attributes. React logs hydration error #418 on `/` and unknown URLs. The E2E suite doesn't notice either problem. Keeps the Lovable package, Start, `server.ts` and `start.ts`, which would then do nothing |
+| **C. Plain Vite + TanStack Router** (`@tanstack/router-plugin/vite`, `@vitejs/plugin-react`, `@tailwindcss/vite`, all already installed), a root `index.html` and `src/main.tsx` | `dist/index.html` (0.6 kB, an empty mount point), `dist/assets/`, `favicon.ico`, `robots.txt`; 508 kB in total. The build takes about 2.4 s, against about 18 s today | `tsc` clean, `vitest` 150 of 150, lint clean apart from 2 Prettier fixes in the new config. All 5 E2E tests pass against both the dev server (`/api` proxy) and the static build. Deep links and reload show the right page, title and current navigation link. No hydration errors. Unknown URLs show the app's 404 page. When a route's code throws, "This page didn't load" appears |
+
+Why C:
+
+- The app uses nothing from Start. Every route already has `ssr: false` (the HTTP client calls a relative `/api` that only works in the browser), there are no server functions, `start.ts` only adds middleware for server requests and functions, and `server.ts` only wraps SSR errors
+- No hydration at all, so the class of bug found in B can't happen
+- Fewer moving parts for the Docker image: one folder (`dist/`), copied as is, and no Node runtime in the final image
+- Three dependencies go (`@lovable.dev/vite-tanstack-config`, `@tanstack/react-start`, `nitro`) and five files go (`server.ts`, `start.ts`, `lib/error-capture.ts`, `lib/error-page.ts`, `lib/lovable-error-reporting.ts`). That is F1, plus most of T15's code criteria
+
+What the prototype changed (a guide, not a mandate): `vite.config.ts` uses Vite's `defineConfig` with `tanstackRouter({ target: "react", autoCodeSplitting: true })` (first), `react()`, `tailwindcss()` and `tsConfigPaths()`, plus `server: { host: "::", port: 8080, strictPort: true, proxy: { "/api": { target: "http://localhost:8000" } } }` (the values the Lovable config forced). A new `frontend/index.html` has `<div id="root">` and loads `/src/main.tsx`. That file creates the router with the existing `getRouter()`, registers its type with `declare module "@tanstack/react-router"`, imports `./styles.css`, and renders `<RouterProvider>` with `createRoot`. `__root.tsx` loses `shellComponent`/`RootShell`, `<Scripts />`, the `styles.css?url` link and the Lovable reporting, and renders `<HeadContent />` inside `RootComponent`, so each route's `head()` still sets the title. `routeTree.gen.ts` regenerates without the `@tanstack/react-start` block.
+
+## Checked against the code (2026-11-26)
+
+- `frontend/vite.config.ts` wraps `@lovable.dev/vite-tanstack-config` 2.26.5. It adds devtools, `tanstackStart`, React, Tailwind, tsconfig paths, nitro with the `cloudflare-module` preset, and port 8080 with `strictPort` and `host: "::"`. The `/api` proxy is the project's own setting
+- `make build` and CI's "Build" step both run `npm run build`; `make run` and the E2E config run `npm run dev`. With option C none of these commands change. `frontend/.gitignore` already ignores `dist`
+- `vitest.config.ts` is separate from `vite.config.ts` (its own React plugin and `@` alias), so the Vitest setup doesn't depend on the build config. `src/test/app-routing.test.tsx` and `src/router.test.ts` use `routeTree` and `getRouter()`, both kept
+- The E2E suite (`e2e/`) opens `/`, `/vocabulary`, `/vocabulary/<id>` and `/review` directly and reloads `/review`. It runs against `npm run dev` on port 8080 and relies on `strictPort`
+- Nothing tests the error page or the 404 page today, in Vitest or E2E
+- `vite preview` (`npm run preview`, port 4173) serves `dist/` with an `index.html` fallback and reuses `server.proxy`, so `/api` is forwarded there too. It also answers a missing asset such as `/assets/missing.js` with `index.html` and status 200. That is fine for checking, but the FastAPI server in the next issue must return 404 for it
+- Docs that name TanStack Start or SSR: the root `README.md` (Tech stack line), `frontend/README.md`, `frontend/src/routes/README.md`, `frontend/AGENTS.md` (the `ssr: false` note), comments in `src/router.tsx` ("One client per request … SSR") and the `server-only` rule in `eslint.config.js`
+
+## Acceptance criteria
+
+Build output
+
+- [ ] After `rm -rf dist .output .wrangler` in `frontend/`, `npm run build` (and `make build`) exits 0 and writes `frontend/dist/` with `index.html`, `assets/` (JS and CSS with hashed names), `favicon.ico` and `robots.txt`
+- [ ] The build creates no `.output/`, `.wrangler/`, `wrangler.json`, `_headers`, `dist/server/` or any other server bundle
+- [ ] `dist/index.html` contains no page content: its `<title>` is the app's general title ("VocabKasten — German vocabulary notebook"), not a page title such as "Dashboard — VocabKasten"
+- [ ] Every script and stylesheet in `dist/index.html` uses a root-absolute path (`/assets/…`) to a file that exists in `dist/assets/`, so pages at deeper URLs such as `/vocabulary/3` load them
+- [ ] `git status` is clean after the build
+
+Served as static files (with `make run-backend` running, `npm run build`, then `npm run preview` and http://localhost:4173)
+
+- [ ] `/` shows the Dashboard with the backend's numbers
+- [ ] Opening `/vocabulary`, `/review` and `/vocabulary/<id of an existing entry>` directly in the address bar, and again after a browser refresh, shows that page with its title ("Vocabulary — VocabKasten", "Review — VocabKasten", "Edit entry — VocabKasten"). The Primary navigation marks that page's link as current (`aria-current="page"`), not Dashboard
+- [ ] `/vocabulary/99999` shows "This entry doesn't exist."
+- [ ] An unknown URL such as `/does-not-exist/deeper` shows the "404" / "Page not found" page, and its "Go home" link opens the Dashboard. (The HTTP status is 200, because every unknown path falls back to `index.html`. See question 4)
+- [ ] `/favicon.ico` returns the icon (200, `image/x-icon`) and the tab shows it. `/robots.txt` returns the same content as `frontend/public/robots.txt`
+- [ ] The browser console shows no errors and no hydration warnings (React error #418, "hydration") after a direct load of each of the four pages
+- [ ] When a route throws, the "This page didn't load" page appears with "Try again" and "Go home", and the error is logged to the console. Manual check: in Playwright, fulfil `/assets/review-*.js` with `throw new Error("boom")`, then open `/review`
+
+Development
+
+- [ ] `make run` starts both servers. http://localhost:8080 shows the app with the backend's data, and the browser's network panel shows `/api/…` requests answered through port 8080 (the dev proxy, D5)
+- [ ] The dev server stays on port 8080: if the port is busy, `npm run dev` fails instead of moving to another port. It still listens on all interfaces, so the Codespace's port forwarding works
+- [ ] Editing visible text in a route file while `npm run dev` runs updates the page without a restart
+
+Tests and CI
+
+- [ ] `npm run lint` exits 0 (only the existing `react-refresh` warnings, no new ones), `npx tsc --noEmit` passes, and `npm test` passes with no tests removed or skipped (150 today)
+- [ ] `make test-e2e` passes all existing tests, unchanged
+- [ ] A new `e2e/tests/routing.spec.ts` opens `/review` and `/vocabulary/<seeded id>` directly and checks the page title and the current navigation link, reloads and checks again, and checks that an unknown URL shows "Page not found". It uses roles and text (`_docs/testing-standards.md` §10), not test IDs
+- [ ] The error page has an automated check: a Vitest or Playwright test makes a route throw and expects "This page didn't load". It fails when `errorComponent` is removed from `__root.tsx`
+- [ ] The pushed run is green: `backend`, `frontend` (including its Build step) and `e2e`, with the new tests in the e2e log
+
+Removing Start and Lovable (F1, and T15 if question 2 is yes)
+
+- [ ] `frontend/package.json` no longer lists `@lovable.dev/vite-tanstack-config`, `@tanstack/react-start` or `nitro`. `package-lock.json` is updated by npm, and `npm ci` succeeds in a clean checkout. The `overrides.rolldown` pin is removed if the build, dev server and tests pass without it, otherwise it stays with a comment in the PR saying why
+- [ ] `src/server.ts`, `src/start.ts`, `src/lib/error-capture.ts`, `src/lib/error-page.ts` and `src/lib/lovable-error-reporting.ts` are deleted, and nothing imports them
+- [ ] `src/routes/__root.tsx` has no `shellComponent`, `Scripts`, `reportLovableError` or `twitter:site` `@Lovable`. The route files no longer set `ssr: false`
+- [ ] `src/routeTree.gen.ts` is regenerated and no longer declares `@tanstack/react-start`
+- [ ] `frontend/.lovable/` is deleted (owner approved, 2026-11-26)
+- [ ] `vite.config.ts` lists its plugins explicitly, keeps the `/api` proxy, and has no comments about Lovable, Workers or edge compression. `eslint.config.js` no longer refers to TanStack Start
+- [ ] `frontend/AGENTS.md` has no Lovable block. Its architecture notes are kept, and the `ssr: false` note becomes: the app is a client-only SPA, `npm run build` writes static files to `frontend/dist/`, and in development Vite forwards `/api` to the backend
+- [ ] The root `README.md` (Tech stack line), `frontend/README.md` and `frontend/src/routes/README.md` say TanStack Router rather than TanStack Start, and the README states where the build output goes
+- [ ] Searching the repository for "lovable", case-insensitive and excluding `node_modules/`, `.git/` and `_docs/`, finds only the history sentence in the root `README.md`, which is kept on purpose
+- [ ] `_docs/tasks.md` §1 "Current state" (Frontend, Tooling and Docs rows) describes the new build
+
+## Out of scope
+
+- The Docker image and FastAPI serving `frontend/dist/`, including the `index.html` fallback, real 404s for missing assets and unknown `/api/…` paths, and cache headers: the next issue, to be filed with the owner's approval
+- Updating spec §4 and §10, and the README's "Not part of the MVP … Docker" sentence: also the next issue, because that task adds Docker. This task adds no Docker, so the spec stays true until then
+- Postgres, docker-compose, deployment and a CD workflow: later issues in the owner's order, not filed
+- Running the E2E suite against the built files in CI: part of the "integration and E2E tests" step against the container, after the Docker issue
+- Server-side rendering or prerendering pages for search engines: a personal app with no public pages
+- The 7 existing `react-refresh` lint warnings
+- Follow-ups F14 and F15
+
+## Constraints
+
+- Files: `frontend/` (`vite.config.ts`, new `index.html`, new `src/main.tsx`, `src/routes/*.tsx`, `src/router.tsx` comments, `src/routeTree.gen.ts`, the deleted files above, `package.json`, `package-lock.json`, `eslint.config.js`, `tsconfig.json` only if needed, `AGENTS.md`, `README.md`, `src/routes/README.md`), `e2e/tests/` (the new spec), the root `README.md` and `_docs/tasks.md`. No backend changes. `Makefile`, `.github/workflows/ci.yml` and `e2e/playwright.config.ts` should not need changes; if one does, say why in the PR
+- Use only packages that are already installed (`vite`, `@vitejs/plugin-react`, `@tailwindcss/vite`, `@tanstack/router-plugin`, `@tanstack/react-router`, `vite-tsconfig-paths`, or Vite's `resolve.tsconfigPaths`). No new dependencies and no static-server package
+- Keep URLs, routes, page titles and the visual design as they are. Keep the `/api` dev proxy (D5) and port 8080 with `strictPort`
+- Keep one `QueryClient` per router from `getRouter()`. `shouldRetryQuery` and its tests stay as they are
+- Follow `_docs/testing-standards.md`. The by-hand checks under "Served as static files" are noted on the issue by QA
+- Commit separately: (1) the build switch (config, `index.html`, `main.tsx`, root route, dependencies), (2) removing the Lovable files and updating the docs, (3) the new E2E and error-page tests
+- Expected effort: 1.5 to 2.5 hours. The prototype took the build switch to green in under an hour; the docs and tests are the rest
+
+## Decisions (owner, 2026-11-26)
+
+1. Approach: plain Vite + TanStack Router (option C). TanStack Start is dropped
+2. #13 (T15) is folded into this task and closed when this task passes QA
+3. `frontend/.lovable/` is deleted in this task (owner approved, so its "ask before deleting" note is satisfied). Add a criterion check: the folder is gone
+4. Unknown page URLs answering with the app's 404 page and HTTP status 200 is acceptable for now. Whether FastAPI returns a real 404 for non-route paths is decided when the Docker issue is groomed
+5. Spec §4 and §10 are updated in the Docker issue
+
 ## 5. GitHub Issues
 
 Done on 2026-11-08: the backlog and decisions D1–D5 were approved, and issues #1–#15 were filed in priority order, P0 first. Each issue is labeled with its priority and area.
@@ -2083,5 +2196,7 @@ Not filed yet:
 Filed later: #23 (T20) on 2026-11-08, a follow-up from #5 approved by the owner.
 
 Filed later: #36 (T23, Makefile) on 2026-11-13. Not filed yet: T21 and T22, two wording tasks from the owner's manual test on 2026-11-11 (option A for both).
+
+Filed later: #46 (T24) by the owner, groomed 2026-11-26.
 
 Groomed by the PM so far: #1 (T02). Once an issue is groomed, the issue is the source of truth; its section here is kept in sync.

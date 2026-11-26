@@ -6,7 +6,6 @@ import { lengthError, NotFoundError, queryKeys, services, type EntryInput } from
 import { btn, ErrorNote, field, Loading } from "@/components/AppShell";
 
 export const Route = createFileRoute("/vocabulary/$id")({
-  ssr: false,
   head: () => ({
     meta: [
       { title: "Edit entry — VocabKasten" },

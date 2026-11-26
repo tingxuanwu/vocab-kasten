@@ -1,27 +1,34 @@
-// @lovable.dev/vite-tanstack-config already includes the following — do NOT add them manually
-// or the app will break with duplicate plugins:
-//   - TanStack devtools (dev-only, first), tanstackStart, viteReact, tailwindcss, tsConfigPaths,
-//     nitro (build-only using cloudflare as a default target), VITE_* env injection, @ path alias,
-//     React/TanStack dedupe, error logger plugins, and sandbox detection (port/host/strictPort).
-// Never set ssr.external or resolve.external: the Worker has no runtime module resolution, so
-// the build fails. Never add compression (compressPublicAssets, vite-plugin-compression):
-// hosting already compresses at the edge.
-// You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
-import { defineConfig } from "@lovable.dev/vite-tanstack-config";
+// A client-only single-page app: `npm run build` writes static files to dist/ (index.html,
+// hashed assets in dist/assets/, and everything in public/). Any static file server that answers
+// unknown paths with index.html can serve it.
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
+import { tanstackRouter } from "@tanstack/router-plugin/vite";
 
 export default defineConfig({
-  tanstackStart: {
-    // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
-    // nitro/vite builds from this
-    server: { entry: "server" },
-  },
-  vite: {
-    server: {
-      // Dev only: the browser calls same-origin /api and Vite forwards it to the backend,
-      // keeping the /api prefix (the backend serves under /api).
-      proxy: {
-        "/api": { target: "http://localhost:8000" },
-      },
+  plugins: [
+    // Must come before react(): it generates src/routeTree.gen.ts and splits each route's
+    // component into its own chunk.
+    tanstackRouter({ target: "react", autoCodeSplitting: true }),
+    react(),
+    tailwindcss(),
+  ],
+  // Resolves the `@/` alias from tsconfig.json's paths.
+  resolve: { tsconfigPaths: true },
+  // Lightning CSS instead of PostCSS: it adds the vendor prefixes the design relies on, such as
+  // -webkit-text-decoration for the underline in the logo. It comes with Vite.
+  css: { transformer: "lightningcss" },
+  server: {
+    // All interfaces, so the Codespace's port forwarding reaches it. Port 8080 is fixed: the E2E
+    // config and the docs use it, so a busy port fails instead of moving to another one.
+    host: "::",
+    port: 8080,
+    strictPort: true,
+    // Dev only: the browser calls same-origin /api and Vite forwards it to the backend,
+    // keeping the /api prefix (the backend serves under /api). `vite preview` uses it too.
+    proxy: {
+      "/api": { target: "http://localhost:8000" },
     },
   },
 });

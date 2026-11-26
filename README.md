@@ -20,7 +20,7 @@ Not part of the MVP (see [`_docs/spec.md`](_docs/spec.md), section 4): AI-genera
 
 ## Tech stack
 
-- Frontend: React, TypeScript, TanStack Start, Router and Query, Vite, Tailwind CSS, Vitest. Package manager: npm.
+- Frontend: React, TypeScript, TanStack Router and Query, Vite, Tailwind CSS, Vitest. A single-page app that renders in the browser. Package manager: npm.
 - Backend: Python, FastAPI, Pydantic, SQLAlchemy, SQLite, pytest. Dependencies are managed with [uv](https://docs.astral.sh/uv/).
 
 ## Architecture
@@ -49,6 +49,8 @@ make run
 Then open http://localhost:8080. The database starts empty (there is no seed data) and is created at `backend/data/vocabkasten.db` when the backend starts. Press Ctrl-C to stop both servers.
 
 The ports are fixed: the backend uses 8000 and the frontend uses 8080.
+
+`make build` writes the frontend as a static site to `frontend/dist/` (`index.html`, hashed assets in `assets/`, `favicon.ico`, `robots.txt`). Nothing serves it yet apart from `cd frontend && npm run preview`, which serves it on http://localhost:4173 and forwards `/api` to the backend; see [`frontend/README.md`](frontend/README.md).
 
 | Command | What it does |
 | --- | --- |
@@ -103,9 +105,9 @@ make lint                      # ESLint and tsc --noEmit
 make test-e2e                  # Playwright end-to-end tests (same as: cd e2e && npm test)
 ```
 
-The backend has unit tests for the scheduling rules with a fixed clock, API integration tests that each use their own temporary SQLite file, a contract test that compares `openapi.yaml` with the generated schema, and a test of the delete cascade. The frontend has Vitest tests of the HTTP client and the components. The testing standards are in [`_docs/testing-standards.md`](_docs/testing-standards.md).
+The backend has unit tests for the scheduling rules with a fixed clock, API integration tests that each use their own temporary SQLite file, a contract test that compares `openapi.yaml` with the generated schema, and a test of the delete cascade. The frontend has Vitest tests of the HTTP client, the components, and the error page shown when a page fails. The testing standards are in [`_docs/testing-standards.md`](_docs/testing-standards.md).
 
-End-to-end tests with Playwright live in their own package, `e2e/`, beside `backend/` and `frontend/`. Four journeys (capture then complete a word, review a due card, Again versus Remembered, delete updating the list and the dashboard) and an axe accessibility scan of the four pages run in Chromium against the real frontend, backend and a new temporary SQLite database. `make test-e2e` starts both servers itself, on ports 8000 and 8080, so stop `make run` first; it never touches the development database. Before the first run: `make install`, then `cd e2e && npm ci && npx playwright install chromium` (add `--with-deps` if system libraries are missing). The backend's time is moved forward through a test-only clock offset file (`VOCABKASTEN_CLOCK_OFFSET_FILE`, see [`backend/README.md`](backend/README.md)).
+End-to-end tests with Playwright live in their own package, `e2e/`, beside `backend/` and `frontend/`. Four journeys (capture then complete a word, review a due card, Again versus Remembered, delete updating the list and the dashboard), an axe accessibility scan of the four pages, and routing checks (a page opened by its URL or reloaded shows its own title and current navigation link; an unknown URL shows the 404 page) run in Chromium against the real frontend, backend and a new temporary SQLite database. `make test-e2e` starts both servers itself, on ports 8000 and 8080, so stop `make run` first; it never touches the development database. Before the first run: `make install`, then `cd e2e && npm ci && npx playwright install chromium` (add `--with-deps` if system libraries are missing). The backend's time is moved forward through a test-only clock offset file (`VOCABKASTEN_CLOCK_OFFSET_FILE`, see [`backend/README.md`](backend/README.md)).
 
 GitHub Actions CI runs the backend and frontend checks as two separate jobs on every pull request and every push to `main`. A third job, `e2e`, runs the Playwright suite and uploads its HTML report; it is report-only for now, so a red `e2e` job doesn't fail the run.
 

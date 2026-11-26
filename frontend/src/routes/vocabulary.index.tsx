@@ -6,7 +6,6 @@ import { isComplete, lengthError, queryKeys, services } from "@/services";
 import { btn, ErrorNote, field, Loading } from "@/components/AppShell";
 
 export const Route = createFileRoute("/vocabulary/")({
-  ssr: false,
   head: () => ({
     meta: [
       { title: "Vocabulary — VocabKasten" },
