@@ -1,4 +1,4 @@
-"""FastAPI application: CORS, database setup and the /api router."""
+"""FastAPI application: CORS, database setup, the /api router and, if configured, the built frontend."""
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -10,6 +10,7 @@ from app import models  # noqa: F401  (registers the tables before init_db runs 
 from app.api import api_router
 from app.config import Settings
 from app.database import init_db, make_engine, make_session_factory
+from app.frontend import FrontendFiles
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -34,6 +35,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["Content-Type"],
     )
     app.include_router(api_router, prefix="/api")
+    if settings.frontend_dir is not None:
+        # The router's fallback: it runs only when no API or docs route matched the path at all.
+        # A mount at "/" would also catch a wrong method on an API route (PATCH /api/entries),
+        # turning the API's 405 into a 404.
+        app.router.default = FrontendFiles(directory=settings.frontend_dir)
     return app
 
 

@@ -31,12 +31,29 @@ From the repo root, `make run-backend` does the same (and `make run` starts the 
 - Generated OpenAPI schema: http://localhost:8000/openapi.json
 - API routes are served under `/api`
 
+### Serving the built frontend
+
+In development the frontend runs on its own dev server (Vite, port 8080). To have the backend serve the built frontend instead, so that one server runs the whole app (as in the Docker image), build it and point `VOCABKASTEN_FRONTEND_DIR` at the output:
+
+```sh
+(cd ../frontend && npm run build)
+VOCABKASTEN_FRONTEND_DIR=../frontend/dist uv run uvicorn app.main:app --port 8000
+```
+
+Then open http://localhost:8000. How requests are answered (`app/frontend.py`):
+
+- API and docs routes first, as before. An unknown `/api/...` path is a JSON 404, never the page
+- A file in the build, such as `/favicon.ico` or `/assets/index-1a2b3c.js`, is served. Files under `assets/` have a hash in their name and are cached by browsers for a year
+- A missing file (the last part of the path has a dot, such as `/assets/old.js`) is a 404
+- Any other path is a page URL (`/review`, `/vocabulary/3`) and gets `index.html` with status 200, which is never cached. The frontend's router then shows the page, or its own "Page not found" for unknown URLs
+
 ## Configuration
 
 | Environment variable | Default | Meaning |
 | --- | --- | --- |
 | `VOCABKASTEN_DATABASE_URL` | `sqlite:///data/vocabkasten.db` (relative to `backend/`, so `backend/data/vocabkasten.db`) | [SQLAlchemy database URL](https://docs.sqlalchemy.org/en/20/core/engines.html#database-urls). A relative SQLite path (three slashes) is resolved against `backend/`, not the shell's folder. An absolute path takes four slashes: `sqlite:////home/me/vocab.db`. Query parameters such as `?timeout=30` are passed to SQLAlchemy. Missing folders of a SQLite file are created on startup. Spaces around the value are ignored; an empty value, an in-memory SQLite database or a database whose driver isn't installed stops the server at startup |
 | `VOCABKASTEN_CORS_ORIGINS` | `http://localhost:8080` (the frontend dev server) | Comma-separated list of allowed browser origins. Spaces around commas are ignored. An empty value allows no origins |
+| `VOCABKASTEN_FRONTEND_DIR` | unset (serve only the API) | The built frontend folder to serve next to the API, usually `../frontend/dist`. See [Serving the built frontend](#serving-the-built-frontend). A relative path is resolved against `backend/`. Startup fails if the folder has no `index.html` (not built yet) or the value is empty |
 | `VOCABKASTEN_CLOCK_OFFSET_FILE` | unset (the real time) | **Test-only, set only by the end-to-end setup (`e2e/playwright.config.ts`). Never set it for real use.** Path to a file holding a whole number of seconds (0 or more). `get_now()` adds it to the real UTC time and reads the file again on every call, so the E2E tests can move a running backend's time forward. A missing or empty file means 0. Any other content (a negative number, a decimal, text) makes every request that needs the time fail with an error naming the variable |
 
 SQLite is the only supported database in the MVP. The code keeps SQLite-specific setup to SQLite URLs, so another database could later be added by installing its driver and setting the URL, but nothing else is installed or tested. Passwords in the URL are never shown in errors or in the settings' `repr`.
@@ -66,7 +83,8 @@ Fixtures in `tests/conftest.py`:
 
 ```
 app/
-  main.py       app factory: CORS, startup, /api router
+  main.py       app factory: CORS, startup, /api router, and the built frontend as the fallback
+  frontend.py   serves the built frontend: files, index.html for page URLs, 404 for /api and missing files
   clock.py      get_now dependency: the only place that reads the real clock (UTC), plus the test-only offset
   config.py     settings from environment variables, database URL checks, ConfigurationError
   database.py   engine, SQLite-only setup (foreign keys, file folder), sessions, get_db dependency
@@ -89,6 +107,7 @@ tests/
   test_schemas.py  validation, JSON output and the match with openapi.yaml
   test_scheduling.py  scheduling rules with a fixed `now`, no database
   test_clock.py  get_now with and without the test-only clock offset file (#43)
+  test_frontend.py  serving the built frontend: page fallback, files, caching, 404s, API unchanged, settings (#48)
   test_contract.py  openapi.yaml against the schema FastAPI generates, with mutation tests that prove differences are reported
 ```
 

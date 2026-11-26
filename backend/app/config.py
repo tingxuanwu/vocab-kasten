@@ -13,6 +13,7 @@ DATABASE_URL_ENV = "VOCABKASTEN_DATABASE_URL"
 # Replaced by DATABASE_URL_ENV in #19. Still checked, only to reject it with a clear message.
 OLD_DATABASE_PATH_ENV = "VOCABKASTEN_DATABASE_PATH"
 CORS_ORIGINS_ENV = "VOCABKASTEN_CORS_ORIGINS"
+FRONTEND_DIR_ENV = "VOCABKASTEN_FRONTEND_DIR"
 
 DEFAULT_DATABASE_PATH = BACKEND_DIR / "data" / "vocabkasten.db"
 DEFAULT_DATABASE_URL = make_url(f"sqlite:///{DEFAULT_DATABASE_PATH}")
@@ -94,15 +95,44 @@ def resolve_database_url(value: str | URL) -> URL:
     return url
 
 
+def resolve_frontend_dir(value: str | Path) -> Path:
+    """Check a built frontend folder (it must hold index.html) and make a relative path absolute.
+
+    A relative path is resolved against backend/, like a relative SQLite path.
+    """
+    if isinstance(value, str):
+        value = value.strip()
+        if not value:
+            raise ConfigurationError(
+                f"{FRONTEND_DIR_ENV} is set but empty. Unset it to serve only the API, or set it to "
+                f"the built frontend, for example ../frontend/dist"
+            )
+    path = Path(value)
+    if not path.is_absolute():
+        path = BACKEND_DIR / path
+    path = path.resolve()
+    if not (path / "index.html").is_file():
+        raise ConfigurationError(
+            f"{FRONTEND_DIR_ENV}={path} has no index.html. Build the frontend first "
+            f"(npm run build in frontend/), or unset {FRONTEND_DIR_ENV} to serve only the API"
+        )
+    return path
+
+
 @dataclass(frozen=True)
 class Settings:
     # A str is accepted too and resolved like the environment variable. repr() and str() of a URL
     # hide its password, so logging the settings can't leak it.
     database_url: URL = DEFAULT_DATABASE_URL
     cors_origins: list[str] = field(default_factory=lambda: list(DEFAULT_CORS_ORIGINS))
+    # The built frontend (frontend/dist/) to serve next to the API, or None to serve only the API.
+    # Development leaves it unset, because Vite serves the frontend there.
+    frontend_dir: Path | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "database_url", resolve_database_url(self.database_url))
+        if self.frontend_dir is not None:
+            object.__setattr__(self, "frontend_dir", resolve_frontend_dir(self.frontend_dir))
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -114,7 +144,9 @@ class Settings:
             )
         url = os.environ.get(DATABASE_URL_ENV)
         origins = os.environ.get(CORS_ORIGINS_ENV)
+        frontend_dir = os.environ.get(FRONTEND_DIR_ENV)
         return cls(
             database_url=url if url is not None else DEFAULT_DATABASE_URL,
             cors_origins=parse_origins(origins) if origins is not None else list(DEFAULT_CORS_ORIGINS),
+            frontend_dir=frontend_dir,
         )
