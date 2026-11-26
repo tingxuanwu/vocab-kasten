@@ -16,7 +16,7 @@ The core idea is frictionless capture: you can save a German word or phrase with
 - Review flashcards for entries that have a meaning, answering **Again** or **Remembered**. A rule-based spaced-repetition schedule decides when each entry is due next.
 - See a weekly dashboard with your review activity.
 
-Not part of the MVP (see [`_docs/spec.md`](_docs/spec.md), section 4): AI-generated meanings or examples, user accounts and authentication, other interface languages, audio features, browser extensions, reminders, and Docker or cloud deployment.
+Not part of the MVP (see [`_docs/spec.md`](_docs/spec.md), section 4): AI-generated meanings or examples, user accounts and authentication, other interface languages, audio features, browser extensions, reminders, and cloud deployment. A Docker image was added after the MVP; see [Run with Docker](#run-with-docker).
 
 ## Tech stack
 
@@ -29,6 +29,12 @@ The browser calls `/api` on the frontend dev server (port 8080), and the Vite de
 
 ```
 browser -> :8080 (Vite dev server) --/api--> :8000 (FastAPI) -> SQLite file
+```
+
+In the Docker image there is no dev server: FastAPI serves both the API and the built frontend from one origin.
+
+```
+browser -> :8000 (FastAPI: /api, and frontend/dist/ for everything else) -> SQLite file in a volume
 ```
 
 ## Quick start
@@ -50,7 +56,7 @@ Then open http://localhost:8080. The database starts empty (there is no seed dat
 
 The ports are fixed: the backend uses 8000 and the frontend uses 8080.
 
-`make build` writes the frontend as a static site to `frontend/dist/` (`index.html`, hashed assets in `assets/`, `favicon.ico`, `robots.txt`). Nothing serves it yet apart from `cd frontend && npm run preview`, which serves it on http://localhost:4173 and forwards `/api` to the backend; see [`frontend/README.md`](frontend/README.md).
+`make build` writes the frontend as a static site to `frontend/dist/` (`index.html`, hashed assets in `assets/`, `favicon.ico`, `robots.txt`). The backend serves it when `VOCABKASTEN_FRONTEND_DIR` points at it (see [`backend/README.md`](backend/README.md), "Serving the built frontend"), which is what the Docker image does.
 
 | Command | What it does |
 | --- | --- |
@@ -63,6 +69,26 @@ The ports are fixed: the backend uses 8000 and the frontend uses 8080.
 | `make test-e2e` | Run the Playwright end-to-end tests (e2e/); starts both servers itself |
 | `make lint` | Run frontend lint (eslint), then the type check (tsc); fail if either fails |
 | `make build` | Build the frontend |
+| `make docker-build` | Build the Docker image `vocabkasten` (frontend and backend in one image) |
+| `make docker-run` | Run the Docker image on http://localhost:8000, data in the volume `vocabkasten-data`; Ctrl-C stops it |
+
+## Run with Docker
+
+Prerequisite: Docker. Nothing else; Node, Python and uv are only used inside the build.
+
+```sh
+docker build -t vocabkasten .
+docker run --rm -p 8000:8000 -v vocabkasten-data:/data --name vocabkasten vocabkasten
+```
+
+or `make docker-build` and `make docker-run`. Then open http://localhost:8000.
+
+- The [`Dockerfile`](Dockerfile) has two stages. A Node stage builds the frontend, and only its `dist/` folder is copied into the Python stage, which runs the backend with uvicorn as a non-root user. The final image is about 280 MB.
+- The SQLite database is `/data/vocabkasten.db` in the named volume `vocabkasten-data`. It is separate from the development database, and it survives when the container is removed. `docker volume rm vocabkasten-data` deletes it.
+- Stop the app with Ctrl-C, or `docker stop vocabkasten` from another terminal.
+- Settings have defaults in the image (`VOCABKASTEN_DATABASE_URL`, `VOCABKASTEN_FRONTEND_DIR`). Override them with `docker run -e NAME=value`.
+- Rebuild after changing code: the image is a snapshot. Dependency installs are cached, so a code-only rebuild takes seconds.
+- [`.dockerignore`](.dockerignore) is an allowlist: only the backend code, its dependency files and the frontend sources are sent to the build, never `node_modules`, databases or `.env` files.
 
 ## Configuration
 
@@ -123,7 +149,7 @@ The first frontend prototype was generated with Lovable; development then moved 
 
 - No authentication or user accounts: there is one learner, and anyone who can reach the API can read and change all data.
 - SQLite only, in one file, with no migrations. Tables are created at startup, so a schema change means deleting the file.
-- No deployment: it runs on a laptop with the two dev servers. There is no Docker and no hosting.
+- No hosting yet: it runs on a laptop, with the two dev servers or as one Docker container. There is no access control, so don't expose the container to the internet (see the first point).
 - The dashboard week is the calendar week, Monday to Sunday, in the browser's time zone.
 - There is no import of existing words.
 
@@ -131,4 +157,4 @@ The first frontend prototype was generated with Lovable; development then moved 
 
 As of 2026-11-13 the MVP is implemented end to end: the frontend runs on the real backend, and every endpoint in `openapi.yaml` exists. GitHub Actions CI runs the backend and frontend checks. Playwright end-to-end tests exist and run in CI as a report-only job; they become a required check after a week of passing runs.
 
-Possible next steps include importing words, database migrations, and a personal production setup. The full backlog and follow-ups are in [`_docs/tasks.md`](_docs/tasks.md).
+Since 2026-11-26 the app also runs as one Docker image. Next steps: PostgreSQL and Docker Compose, integration and end-to-end tests against the containers, then deployment. Also possible: importing words and database migrations. The full backlog and follow-ups are in [`_docs/tasks.md`](_docs/tasks.md).
