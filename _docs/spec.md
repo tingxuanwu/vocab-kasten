@@ -78,8 +78,9 @@ English.
     the built frontend from one origin, with SQLite in a volume (owner
     decision 2026-11-26, #48).
 -   PostgreSQL as a second supported database, chosen by the database
-    URL (#50). SQLite stays the default. Docker Compose is the planned
-    next step.
+    URL (#50). SQLite stays the default.
+-   Docker Compose: PostgreSQL and the app together, settings from a
+    git-ignored `.env` (#52).
 
 ### Explicitly excluded from the MVP
 
@@ -465,6 +466,11 @@ Integration principles:
     and missing files stay a 404.
 -   Settings come from environment variables with defaults in the image.
     The SQLite file lives in a volume mounted at `/data`.
+-   The image has a health check that requests an endpoint which reads
+    the database.
+-   Docker Compose runs the image with PostgreSQL in a second container.
+    The app starts once PostgreSQL is healthy. Only the app's port is
+    published.
 
 ### Continuous integration
 
@@ -480,8 +486,8 @@ Integration principles:
 
 The MVP does not require AWS or another cloud deployment target,
 PostgreSQL, Docker Compose, microservices, message queues, or graph
-databases. A Docker image and PostgreSQL support were added after the
-MVP (see Packaging and Database).
+databases. A Docker image, PostgreSQL support and Docker Compose were
+added after the MVP (see Packaging and Database).
 
 ## 11. Suggested repository structure
 

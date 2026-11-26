@@ -37,6 +37,12 @@ In the Docker image there is no dev server: FastAPI serves both the API and the 
 browser -> :8000 (FastAPI: /api, and frontend/dist/ for everything else) -> SQLite file in a volume
 ```
 
+With Docker Compose, the same image talks to PostgreSQL in a second container, on a network only the two containers share:
+
+```
+browser -> :8000 (app container) --db:5432--> PostgreSQL container -> volume pgdata
+```
+
 ## Quick start
 
 Prerequisites:
@@ -71,6 +77,8 @@ The ports are fixed: the backend uses 8000 and the frontend uses 8080.
 | `make build` | Build the frontend |
 | `make docker-build` | Build the Docker image `vocabkasten` (frontend and backend in one image) |
 | `make docker-run` | Run the Docker image on http://localhost:8000, data in the volume `vocabkasten-data`; Ctrl-C stops it |
+| `make compose-up` | Start Postgres and the app with docker compose on http://localhost:8000 (needs `.env`); Ctrl-C stops both |
+| `make compose-down` | Remove the compose containers; the data stays in the volume (`docker compose down -v` deletes it) |
 
 ## Run with Docker
 
@@ -89,6 +97,25 @@ or `make docker-build` and `make docker-run`. Then open http://localhost:8000.
 - Settings have defaults in the image (`VOCABKASTEN_DATABASE_URL`, `VOCABKASTEN_FRONTEND_DIR`). Override them with `docker run -e NAME=value`.
 - Rebuild after changing code: the image is a snapshot. Dependency installs are cached, so a code-only rebuild takes seconds.
 - [`.dockerignore`](.dockerignore) is an allowlist: only the backend code, its dependency files and the frontend sources are sent to the build, never `node_modules`, databases or `.env` files.
+- The image has a health check: the container counts as healthy once `GET /api/dashboard` answers, which also reads the database. `docker ps` shows `(healthy)`.
+
+## Run with Docker Compose (PostgreSQL)
+
+[`docker-compose.yaml`](docker-compose.yaml) runs the app on PostgreSQL: a `db` service (`postgres:17-alpine`) and an `app` service (the image above).
+
+```sh
+cp .env.example .env      # once; then set your own password in .env
+docker compose up --build
+```
+
+or `make compose-up`. Then open http://localhost:8000. Ctrl-C stops both containers.
+
+- **Settings:** [`.env.example`](.env.example) lists `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB`. Your `.env` is git-ignored, so the real password is never committed. Compose builds the app's database URL from the same values, and stops with a message if one is missing. Use only letters, digits, `-` and `_` in the password, because it ends up inside a URL.
+- **Start order:** Postgres has a health check (`pg_isready`), and the app only starts once Postgres accepts connections. `docker compose up -d --wait` returns once both are healthy.
+- **Data:** in the named volume `pgdata`, separate from the SQLite databases. `docker compose down` removes the containers and keeps the data. `docker compose down -v` also deletes the data.
+- **The password only applies when the volume is created.** To change it later, change it in Postgres too (`ALTER USER`), or start over with `docker compose down -v`.
+- **Ports:** only the app is published (8000). Postgres isn't reachable from your machine, only from the app. For a SQL shell: `docker compose exec db psql -U vocab -d vocabkasten` (your user and database from `.env`).
+- **Rebuild after changing code:** `docker compose up --build`.
 
 ## Configuration
 
@@ -157,4 +184,4 @@ The first frontend prototype was generated with Lovable; development then moved 
 
 As of 2026-11-13 the MVP is implemented end to end: the frontend runs on the real backend, and every endpoint in `openapi.yaml` exists. GitHub Actions CI runs the backend and frontend checks. Playwright end-to-end tests exist and run in CI as a report-only job; they become a required check after a week of passing runs.
 
-Since 2026-11-26 the app also runs as one Docker image. The backend also runs on PostgreSQL (#50). Next steps: Docker Compose with PostgreSQL, integration and end-to-end tests against the containers, then deployment. Also possible: importing words and database migrations. The full backlog and follow-ups are in [`_docs/tasks.md`](_docs/tasks.md).
+Since 2026-11-26 the app also runs as one Docker image. The backend also runs on PostgreSQL (#50), and Docker Compose starts the app with PostgreSQL (#52). Next steps: integration and end-to-end tests against the containers, then deployment. Also possible: importing words and database migrations. The full backlog and follow-ups are in [`_docs/tasks.md`](_docs/tasks.md).

@@ -3,7 +3,7 @@
 # Tools: uv (backend) and npm (frontend). `make install` checks that both exist.
 
 .DEFAULT_GOAL := help
-.PHONY: help install run-backend run-frontend run test test-e2e lint build docker-build docker-run
+.PHONY: help install run-backend run-frontend run test test-e2e lint build docker-build docker-run compose-up compose-down
 
 ROOT := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 BACKEND := $(ROOT)backend
@@ -68,3 +68,10 @@ docker-build: ## Build the Docker image `vocabkasten` (frontend and backend in o
 
 docker-run: ## Run the Docker image on http://localhost:8000, data in the volume `vocabkasten-data`; Ctrl-C stops it
 	docker run --rm -p 8000:8000 -v vocabkasten-data:/data --name vocabkasten vocabkasten
+
+compose-up: ## Start Postgres and the app with docker compose on http://localhost:8000 (needs .env); Ctrl-C stops both
+	@[ -f "$(ROOT).env" ] || { echo "Missing .env. Create it with: cp .env.example .env, then set your own password in it."; exit 1; }
+	docker compose -f "$(ROOT)docker-compose.yaml" up --build
+
+compose-down: ## Remove the compose containers; the data stays in the volume (docker compose down -v deletes it)
+	docker compose -f "$(ROOT)docker-compose.yaml" down
