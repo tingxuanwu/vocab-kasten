@@ -180,6 +180,10 @@ The first frontend prototype was generated with Lovable; development then moved 
 - The dashboard week is the calendar week, Monday to Sunday, in the browser's time zone.
 - There is no import of existing words.
 
+## Repository history
+
+The repository moved to a new GitHub repository on 2026-11-27, and its history was rewritten on the way. The code and the order of commits are the same, but commit IDs from before the move differ from the ones mentioned in older discussions. Issues and pull requests kept their numbers: issues were transferred, and each earlier pull request is now a closed issue labelled `migrated-pr` with its description and discussion, so a reference such as "PR #40" opens [#40](https://github.com/tingxuanwu/vocab-kasten/issues/40).
+
 ## Status and roadmap
 
 As of 2026-11-13 the MVP is implemented end to end: the frontend runs on the real backend, and every endpoint in `openapi.yaml` exists. GitHub Actions CI runs the backend and frontend checks. Playwright end-to-end tests exist and run in CI as a report-only job; they become a required check after a week of passing runs.
