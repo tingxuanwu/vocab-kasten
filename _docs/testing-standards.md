@@ -39,7 +39,7 @@ Authentication is out of MVP scope (spec §4), so there is nothing to test for i
 1. **Test behaviour the learner or the API client can observe**, not implementation details. A good test names a rule from the spec or an acceptance criterion from an issue, and fails when that rule breaks.
 2. **Test each rule at the lowest layer that can prove it**, and add a higher-layer test only to show the pieces are wired together. The scheduling table (spec §6.6) belongs in unit tests. "Finished cards don't come back" (issue #1) needs a component test, because the bug was in the UI's caching.
 3. **Tests are deterministic.** They don't use the real clock, the network, shared databases, real `localStorage` from earlier tests, random ordering, or fixed sleeps.
-4. **A bug fix starts with a failing test.** The repository already does this: commit `2242149` added failing tests for #1, and `68f95fe` fixed them. Keep both commits separate so the history shows the test failing first.
+4. **A bug fix starts with a failing test.** The repository already does this: commit `dc0c8c2` added failing tests for #1, and `ddb0812` fixed them. Keep both commits separate so the history shows the test failing first.
 5. **Coverage is a prompt for questions, not a target.** There's no blanket percentage. What's required is the list of business rules in §8.1, each covered by at least one test.
 6. **Keep the suite fast and boring.** The whole frontend suite runs in about 10 seconds. A test that needs a sleep, a retry or a comment explaining that it's flaky is a bug in the test.
 7. **Don't add frameworks to solve problems we don't have.** Every tool proposed below is tied to a specific gap.
