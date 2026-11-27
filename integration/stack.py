@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import socket
 import subprocess
 import time
@@ -117,6 +118,9 @@ def run(args: list[str], *, timeout: float = COMMAND_TIMEOUT_S, env: Mapping[str
         capture_output=True,
         text=True,
         timeout=timeout,
+        # Its own process group, so Ctrl-C reaches only pytest, which then stops the command and
+        # removes the stack, instead of interrupting docker compose halfway.
+        start_new_session=True,
     )
 
 
@@ -261,6 +265,23 @@ def project_leftovers() -> list[str]:
 
 def remove() -> subprocess.CompletedProcess[str]:
     return compose("down", "-v", "--remove-orphans", timeout=COMMAND_TIMEOUT_S)
+
+
+def remove_completely(timeout: float = HEALTHY_TIMEOUT_S) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    """`down -v` until nothing of the test project is left, for example a container that an
+    interrupted `up` was still creating. Ctrl-C is ignored meanwhile, so a second one can't stop
+    the cleanup halfway. Returns the last `down` and whatever is still left."""
+    previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        deadline = time.monotonic() + timeout
+        while True:
+            result = remove()
+            leftovers = project_leftovers()
+            if not leftovers or time.monotonic() >= deadline:
+                return result, leftovers
+            time.sleep(POLL_INTERVAL_S)
+    finally:
+        signal.signal(signal.SIGINT, previous)
 
 
 def start() -> Stack:

@@ -55,8 +55,7 @@ def finish() -> None:
         _summary_lines.append(f"{st.KEEP_ENV} is set, so the test stack {st.PROJECT} is still running.")
         _summary_lines.append(f"Remove it with: {st.removal_command()}")
         return
-    result = st.remove()
-    leftovers = st.project_leftovers()
+    result, leftovers = st.remove_completely()
     if result.returncode != 0 or leftovers:
         _summary_lines.append(
             f"Could not fully remove the test stack {st.PROJECT} (exit {result.returncode}, "
