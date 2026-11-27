@@ -1,0 +1,30 @@
+# TEST-ONLY override for the integration tests (integration/, `make test-integration`).
+# Not for running the app: use docker-compose.yaml alone for that (`make compose-up`).
+#
+# Used together with docker-compose.yaml, always under its own project name, so the
+# containers, network and volume are named after `vocabkasten-it` and never touch yours:
+#
+#   docker compose -p vocabkasten-it --env-file integration/compose-test.env \
+#     -f docker-compose.yaml -f docker-compose.test.yaml up -d --build --wait
+#
+# The Postgres credentials come from integration/compose-test.env (throwaway values),
+# never from your .env. The tests start and remove this stack themselves.
+#
+# `db` is unchanged: no published port (Postgres stays unreachable from the host), and the
+# base file's volume `pgdata`, which compose names vocabkasten-it_pgdata here.
+
+services:
+  app:
+    # Its own tag, so a test build never retags your `vocabkasten` image.
+    image: vocabkasten-it
+    # `!override` replaces the base file's "8000:8000" instead of adding to it, so the test
+    # stack runs next to yours. Only reachable from this machine (127.0.0.1).
+    ports: !override
+      - "127.0.0.1:${VOCABKASTEN_IT_PORT:-18000}:8000"
+    # The Dockerfile's health check, but once the app is healthy it runs only once an hour
+    # instead of every 30 s. The check reads the database, so a check between a Postgres
+    # restart and the test's first request would use up the dead pooled connection and hide
+    # what scenario 9 tests. While the app starts it still runs every second (the
+    # Dockerfile's start_interval), so `up --wait` stays fast.
+    healthcheck:
+      interval: 1h
