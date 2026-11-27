@@ -117,36 +117,11 @@ or `make compose-up`. Then open http://localhost:8000. Ctrl-C stops both contain
 - **Ports:** only the app is published (8000). Postgres isn't reachable from your machine, only from the app. For a SQL shell: `docker compose exec db psql -U vocab -d vocabkasten` (your user and database from `.env`).
 - **Rebuild after changing code:** `docker compose up --build`.
 
-## Configuration
+## API and configuration
 
-Environment variables the code reads, and nothing else:
+[`openapi.yaml`](openapi.yaml) is the API contract, and a backend test (`backend/tests/test_contract.py`) checks it against the schema FastAPI generates. While the backend runs, interactive documentation is at http://localhost:8000/docs.
 
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `VOCABKASTEN_DATABASE_URL` | `sqlite:///data/vocabkasten.db` (relative to `backend/`) | Backend. SQLAlchemy database URL: SQLite, or PostgreSQL as `postgresql+psycopg://user:password@host:5432/database` (see [`backend/README.md`](backend/README.md), "Running on PostgreSQL"). |
-| `VOCABKASTEN_CORS_ORIGINS` | `http://localhost:8080` | Backend. Comma-separated list of browser origins allowed to call the API. |
-| `VITE_API_BASE_URL` | `/api` (through the dev proxy) | Frontend. Base URL of the API, for example `http://localhost:8000/api`. |
-
-The old `VOCABKASTEN_DATABASE_PATH` was removed and is rejected at startup. For the full description of the backend variables, see the Configuration section of [`backend/README.md`](backend/README.md).
-
-For example, to use another database file:
-
-```sh
-VOCABKASTEN_DATABASE_URL=sqlite:////tmp/x.db make run-backend
-```
-
-## API
-
-[`openapi.yaml`](openapi.yaml) is the API contract. While the backend runs, interactive documentation is at http://localhost:8000/docs. A backend test (`backend/tests/test_contract.py`) checks the contract against the schema FastAPI generates.
-
-| Resource | Routes |
-| --- | --- |
-| Entries | `/api/entries`, `/api/entries/{id}` |
-| Reviews | `/api/entries/{id}/reviews`, `/api/review-queue` |
-| Review events | `/api/review-events` |
-| Dashboard | `/api/dashboard` |
-
-Deleting an entry also deletes all of its review history. The app asks for confirmation first, and the history is not kept afterwards ([`_docs/spec.md`](_docs/spec.md), section 6.3). The test `test_deleting_an_entry_deletes_its_review_events` in `backend/tests/test_entries.py` covers it.
+Everything is configured with environment variables, mainly `VOCABKASTEN_DATABASE_URL` (a SQLite file by default, or PostgreSQL). All of them are described in the Configuration sections of [`backend/README.md`](backend/README.md#configuration) and [`frontend/README.md`](frontend/README.md#configuration).
 
 ## Testing
 
@@ -168,7 +143,14 @@ GitHub Actions CI runs the backend and frontend checks as two separate jobs on e
 
 The specification came first ([`_docs/spec.md`](_docs/spec.md)). The work was split into a prioritized backlog of GitHub issues ([`_docs/tasks.md`](_docs/tasks.md)). Each issue is groomed with acceptance criteria before any code is written, then built one issue at a time on its own branch and pull request.
 
-Three roles, run as AI agents with Claude Code, do the work: a PM who grooms and prioritizes ([`_docs/team/pm.md`](_docs/team/pm.md)), an Engineer who implements ([`_docs/team/software-engineer.md`](_docs/team/software-engineer.md)), and QA who checks the result against the acceptance criteria and only answers PASS or FAIL ([`_docs/team/qa-engineer.md`](_docs/team/qa-engineer.md)). The process is described in [`_docs/process.md`](_docs/process.md). The owner reviews and merges every pull request.
+Three roles, run as AI agents with Claude Code, do the work. The process is described in [`_docs/process.md`](_docs/process.md).
+
+| Role | What it does | Instructions |
+| --- | --- | --- |
+| PM | Grooms and prioritizes issues, writing the acceptance criteria | [`_docs/team/pm.md`](_docs/team/pm.md) |
+| Engineer | Implements one issue on its own branch | [`_docs/team/software-engineer.md`](_docs/team/software-engineer.md) |
+| QA | Checks the result against the acceptance criteria and only answers PASS or FAIL | [`_docs/team/qa-engineer.md`](_docs/team/qa-engineer.md) |
+| Owner (human) | Reviews and merges every pull request | |
 
 The first frontend prototype was generated with Lovable; development then moved to Claude Code, and the workflow above applies to the work after that.
 
