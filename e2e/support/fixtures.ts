@@ -3,11 +3,13 @@
 import { test as base, expect } from "@playwright/test";
 import { Api } from "./api";
 import { resetClock } from "./clock";
-import { BACKEND_URL } from "./env";
+import { BASE_URL, assertStackConfirmed } from "./env";
 
 export const test = base.extend<{ api: Api; cleanState: void }>({
-  api: async ({ playwright }, use) => {
-    const request = await playwright.request.newContext({ baseURL: BACKEND_URL });
+  api: async ({ playwright, baseURL }, use) => {
+    // Only against the stack global setup started and checked: every test deletes all entries.
+    assertStackConfirmed(baseURL);
+    const request = await playwright.request.newContext({ baseURL: BASE_URL });
     await use(new Api(request));
     await request.dispose();
   },

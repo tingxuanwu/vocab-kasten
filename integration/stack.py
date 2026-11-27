@@ -16,7 +16,7 @@ stays as it is.
 
 Command line (used by e2e/support/global-setup.ts and global-teardown.ts):
 
-    uv run --project integration python integration/stack.py <stack> info|up|verify|down|logs
+    uv run --project integration python integration/stack.py <stack> info|check|up|verify|down|logs
 
 `info` and `verify` print JSON on stdout. Errors are one line on stderr; the exit code is 2 for a
 check that failed before anything started, 1 for a failed `up` or `down`, 130 after Ctrl-C.
@@ -298,8 +298,9 @@ class ComposeStack:
         finally:
             signal.signal(signal.SIGINT, previous)
 
-    def start(self) -> Stack:
-        """Remove a leftover stack, check the port, then build and start the stack and wait for it."""
+    def start(self, before_up: Callable[[], None] | None = None) -> Stack:
+        """Remove a leftover stack, check the port, then build and start the stack and wait for it.
+        `before_up` is called after the checks, right before `up` (for a progress line)."""
         port = self.host_port()
         leftover = self.remove()
         if leftover.returncode != 0:
@@ -307,6 +308,8 @@ class ComposeStack:
         self.check_port_free(port)
         owner_image_before = image_id(OWNER_IMAGE)
         owner_volume_existed = volume_exists(OWNER_VOLUME)
+        if before_up is not None:
+            before_up()
         up = self.compose(
             "up", "-d", "--build", "--wait", "--wait-timeout", str(UP_TIMEOUT_S), timeout=BUILD_TIMEOUT_S + UP_TIMEOUT_S
         )
@@ -467,12 +470,13 @@ def cli_up(stack: ComposeStack) -> int:
     """Check Docker, start the stack, and on a failure or Ctrl-C remove it again (unless kept)."""
     try:
         check_docker()
-        print(
-            f"Building the image {stack.image} and starting {stack.project} (docker compose up --build --wait) ...",
-            file=sys.stderr,
-            flush=True,
+        stack.start(
+            before_up=lambda: print(
+                f"Building the image {stack.image} and starting {stack.project} (docker compose up --build --wait) ...",
+                file=sys.stderr,
+                flush=True,
+            )
         )
-        stack.start()
     except StackError as error:
         # Before `up`: nothing of this run to remove.
         print(error, file=sys.stderr)
@@ -504,12 +508,14 @@ def cli_down(stack: ComposeStack) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="stack.py", description="Start, check and remove a compose test stack.")
     parser.add_argument("stack", choices=sorted(STACKS))
-    parser.add_argument("command", choices=["info", "up", "verify", "down", "logs"])
+    parser.add_argument("command", choices=["info", "check", "up", "verify", "down", "logs"])
     args = parser.parse_args(argv)
     stack = STACKS[args.stack]
     try:
         if args.command == "info":
             print(json.dumps(info(stack)))
+        elif args.command == "check":
+            check_docker()
         elif args.command == "verify":
             print(json.dumps(verify(stack)))
         elif args.command == "up":
