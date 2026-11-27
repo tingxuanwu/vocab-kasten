@@ -67,37 +67,45 @@ jobs:
         working-directory: frontend
         run: npm run build
 
-  # Playwright end-to-end tests (T14, #43): the real frontend, backend and a
-  # temporary SQLite database. Same as `make test-e2e`. playwright.config.ts
-  # starts both servers itself.
+  # Playwright end-to-end tests (T14, #43) against their own docker compose
+  # stack (#56): the built image on PostgreSQL, under the project
+  # `vocabkasten-e2e`, app on 127.0.0.1:18100. Same as `make test-e2e`.
+  # Playwright's global setup starts the stack through integration/stack.py, so
+  # the job needs uv, the e2e/ packages and Chromium, not the backend/ or
+  # frontend/ dependencies (the image build installs those).
   e2e:
     name: e2e
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # The image is built from scratch on every run (no layer cache yet).
+    timeout-minutes: 25
     # Report-only for now (_docs/testing-standards.md §12): a red e2e job doesn't
     # fail the run. It becomes a required check after a week of passing runs.
     continue-on-error: true
+    env:
+      # Keep the stack after the tests, so the next step can print its logs on a
+      # failure. The last step always removes it.
+      VOCABKASTEN_E2E_KEEP: "1"
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Set up uv
         uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true
-          cache-dependency-glob: backend/uv.lock
+          cache-dependency-glob: integration/uv.lock
+      - name: Docker and Compose versions
+        run: |
+          docker version
+          docker compose version
       - name: Set up Node
         uses: actions/setup-node@v7.1.0
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: |
-            frontend/package-lock.json
-            e2e/package-lock.json
-      - name: Install backend dependencies
-        working-directory: backend
+          cache-dependency-path: e2e/package-lock.json
+      # uv reads the Python version from integration/.python-version.
+      - name: Install integration/ dependencies (stack.py)
+        working-directory: integration
         run: uv sync --locked
-      - name: Install frontend dependencies
-        working-directory: frontend
-        run: npm ci
       - name: Install E2E dependencies
         working-directory: e2e
         run: npm ci
@@ -113,8 +121,26 @@ jobs:
         working-directory: e2e
         run: npx playwright install --with-deps chromium
       - name: Run Playwright tests
-        working-directory: e2e
-        run: npm test
+        run: make test-e2e
+      # Compose needs the clock folder variable to read docker-compose.e2e.yaml;
+      # `logs` and `down` don't use the folder, so any value works for them.
+      - name: Print compose logs
+        if: failure()
+        env:
+          VOCABKASTEN_E2E_CLOCK_DIR: ${{ runner.temp }}
+        run: >-
+          docker compose -p vocabkasten-e2e --env-file integration/compose-test.env
+          -f docker-compose.yaml -f docker-compose.test.yaml -f docker-compose.e2e.yaml
+          logs --no-color
+      - name: Remove the test stack and the clock folder
+        if: always()
+        env:
+          VOCABKASTEN_E2E_CLOCK_DIR: ${{ runner.temp }}
+        run: |
+          docker compose -p vocabkasten-e2e --env-file integration/compose-test.env \
+            -f docker-compose.yaml -f docker-compose.test.yaml -f docker-compose.e2e.yaml \
+            down -v --remove-orphans
+          rm -rf "${TMPDIR:-/tmp}"/vocabkasten-e2e-clock-*
       - name: Upload Playwright report and failure traces
         if: always()
         uses: actions/upload-artifact@v7.0.2
