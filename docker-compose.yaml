@@ -1,0 +1,52 @@
+# The whole app on PostgreSQL: one command starts the database and the app.
+#
+#   cp .env.example .env     # once, then set your own password in .env
+#   docker compose up --build
+#
+# Then open http://localhost:8000. Ctrl-C stops both, and `docker compose down`
+# removes the containers. The data stays in the volume `pgdata` until you run
+# `docker compose down -v`.
+
+services:
+  # PostgreSQL. Only the app can reach it, on the network compose creates; no
+  # port is opened on your machine. Open a SQL shell with:
+  #   docker compose exec db psql -U <POSTGRES_USER> -d <POSTGRES_DB>
+  db:
+    image: postgres:17-alpine
+    environment:
+      # From .env. `:?` stops compose with this message if a value is missing,
+      # instead of starting Postgres with an empty password.
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env (see .env.example)}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (see .env.example)}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env (see .env.example)}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # "Healthy" once Postgres accepts connections. Starting the container isn't
+    # enough: on the first start Postgres first creates the database, which
+    # takes a few seconds. `$$` is a literal `$`, so the variables are read
+    # inside the container.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+
+  # The app: the image from the Dockerfile (backend + built frontend).
+  app:
+    build: .
+    image: vocabkasten
+    ports:
+      - "8000:8000"
+    environment:
+      # Inside compose's network, the database's host name is its service name, `db`.
+      # (The `db` service already stops compose if a value is missing; `:-` only avoids repeating it.)
+      VOCABKASTEN_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-}:${POSTGRES_PASSWORD:-}@db:5432/${POSTGRES_DB:-}
+    depends_on:
+      db:
+        # Wait until the health check passes, not only until the container exists.
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata:
