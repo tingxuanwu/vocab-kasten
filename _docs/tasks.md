@@ -98,7 +98,7 @@ The tasks below assume the recommended option. Changing a decision changes the t
 
 ## 3. Prioritized backlog
 
-Tasks are listed in implementation order. Issues were filed by priority, P0 first, so issue numbers follow priority rather than this order. T04 has issue #39. T14 has issue #43. T24 has issue #46. T25 has issue #48. T26 has issue #50. T27 has issue #52.
+Tasks are listed in implementation order. Issues were filed by priority, P0 first, so issue numbers follow priority rather than this order. T04 has issue #39. T14 has issue #43. T24 has issue #46. T25 has issue #48. T26 has issue #50. T27 has issue #52. T28 has issue #55. T29 has issue #56.
 
 - **P0:** the MVP does not work without it.
 - **P1:** the spec requires it, but the app works without it.
@@ -133,6 +133,8 @@ Tasks are listed in implementation order. Issues were filed by priority, P0 firs
 | T25 | [#48](https://github.com/tingxuanwu/vocab-kasten/issues/48) | Docker image: backend serves the frontend, SQLite in a volume. Done together with the owner, step by step, without the PM/Engineer/QA subagents | P1 | Backend, tooling | T24 |
 | T26 | [#50](https://github.com/tingxuanwu/vocab-kasten/issues/50) | PostgreSQL: the backend runs on Postgres as well as SQLite; backend tests on both. Done together with the owner, step by step | P1 | Backend | T25 |
 | T27 | [#52](https://github.com/tingxuanwu/vocab-kasten/issues/52) | docker-compose: Postgres and the app together, settings from `.env`, health checks. Done together with the owner, step by step | P1 | Tooling | T25, T26 |
+| T28 | [#55](https://github.com/tingxuanwu/vocab-kasten/issues/55) | Integration tests (pytest + httpx, `integration/`) against an isolated docker-compose test stack; fixes `pool_pre_ping` (scenario 9) | P1 | Testing | T27 |
+| T29 | [#56](https://github.com/tingxuanwu/vocab-kasten/issues/56) | Playwright E2E against the docker-compose stack. Groomed after T28 | P1 | Testing | T28 |
 
 **Order, not dependency:** T18 comes after T06 and before T07. It only needs T05, but it changes `app/config.py`, `app/database.py` and `tests/conftest.py`, which T07 to T10 build on, so it goes in before the endpoints. T18 was filed after the others, so its ID is out of order in this table. T19 comes after T18 and before T09: it only needs T05, but T09 is the first task that writes review events and intervals above 1 (T07 and T08 only write 1 or null, through the scheduling service), so the contract, schemas and database should reject invalid intervals by then. Its ID is out of order for the same reason. T20 only needs T07 and can go in any time after it. It was filed later as a follow-up from #5, so it is listed last.
 
@@ -2187,6 +2189,110 @@ Removing Start and Lovable (F1, and T15 if question 2 is yes)
 4. Unknown page URLs answering with the app's 404 page and HTTP status 200 is acceptable for now. Whether FastAPI returns a real 404 for non-route paths is decided when the Docker issue is groomed
 5. Spec §4 and §10 are updated in the Docker issue
 
+### T28: Integration tests against the docker-compose stack ([#55](https://github.com/tingxuanwu/vocab-kasten/issues/55))
+
+**Priority:** P1. **Depends on:** #52 (T27, done). **Backlog ID:** T28. Groomed 2026-11-27.
+
+Step 4a of the owner's Docker plan. The scenario list (1–9) was agreed with the owner on 2026-11-27. The owner reviews this grooming before implementation; see "Open questions for the owner" at the end.
+
+## Goal
+
+`make test-integration` builds the image, starts its own compose stack (the app on Postgres, from `docker-compose.yaml` plus a test override) under a separate project name with throwaway credentials and a throwaway volume, runs pytest + httpx tests for scenarios 1–9 against it, and always removes that stack with `down -v`. The owner's own stack, volume, `.env` and image are never touched. Scenario 9 (the app recovers after Postgres restarts) is shown failing first, then fixed with `pool_pre_ping`.
+
+## Checked against the code (2026-11-27)
+
+- `docker-compose.yaml`: `app` builds `.` and tags it `image: vocabkasten`, publishes `8000:8000`; `db` publishes no port; volume `pgdata`; credentials come from `.env` through `${POSTGRES_*:?}` interpolation; both services have health checks and `restart: unless-stopped`
+- Compose reads `.env` from the project directory for interpolation, and variables exported in the shell override it. Override files **append** to `ports:` lists, so a test override needs `ports: !override` (Compose v2.24.4+; v5.6.1 in the Codespace) or the test stack would also try to bind 8000
+- `Dockerfile`: runs as `useradd --uid 1000 app`; health check `GET /api/dashboard` every 30 s (every 1 s during the 30 s start period); default `VOCABKASTEN_DATABASE_URL=sqlite:////data/vocabkasten.db`
+- `backend/app/database.py`: `make_engine` calls `create_engine(database_url)` with no `pool_pre_ping`. After a Postgres restart, the pooled connection is dead, so the first request should answer 500; SQLAlchemy then drops the pool and later requests work. The app's own health check also reads the database and can "use up" the dead connection first, which would hide the bug (see criteria)
+- `backend/app/frontend.py`: `index.html` gets `Cache-Control: no-cache`, files under `assets/` get `public, max-age=31536000, immutable`; `/api/...` paths with no route are a JSON 404; a missing file (last path part has a dot) is a 404; other paths get `index.html`
+- `backend/tests/conftest.py`: tests can run on Postgres when `VOCABKASTEN_TEST_DATABASE_URL` names a database ending in `_test`. The CI `backend` job has no Postgres
+- `.gitignore` ignores `.env` and `.env.*`, so a committed test env file must not be named `.env.test` (for example `integration/compose-test.env` is fine)
+- CI: jobs `backend`, `frontend`, `e2e` (report-only via `continue-on-error: true`, testing standards §12)
+
+## Acceptance criteria
+
+Test stack isolation
+
+- [ ] A committed `docker-compose.test.yaml` at the repo root is used together with `docker-compose.yaml` (`docker compose -p <test project> -f docker-compose.yaml -f docker-compose.test.yaml ...`). Its header comment says what it is for and that it is test-only
+- [ ] The test project name is one fixed constant (for example `vocabkasten-it`), different from the default project `vocab-kasten`. Every `docker compose` call in the tests, the Makefile and CI passes it with `-p`. The code refuses to run (clear message, non-zero exit) if the project name would be `vocab-kasten`
+- [ ] The test stack's volume, containers and network are named after the test project (`docker volume ls` shows `<test project>_pgdata` while it runs); the owner's `vocab-kasten_pgdata` volume is never created, mounted or removed by the tests
+- [ ] The test stack uses its own committed, test-only Postgres user, password and database, never values from `.env`: the run passes when `.env` is missing, when `.env` holds other values, and when `POSTGRES_USER`/`POSTGRES_PASSWORD`/`POSTGRES_DB` with other values are exported in the shell. Checked with `docker compose -p <test project> exec db psql -U <test user> -d <test db> -c 'select 1'`
+- [ ] The test image gets its own tag (for example `vocabkasten-it`, via `image:` in the override), so a test run never retags the owner's `vocabkasten` image. `docker image inspect vocabkasten` shows the same image ID before and after a run (when it existed before)
+- [ ] The test override does not publish a Postgres port
+- [ ] The app's host port in the test stack is not 8000 and is bound to `127.0.0.1` only (`ports: !override`). With the owner's normal stack running (`make compose-up`, on 8000), `make test-integration` passes, and afterwards the normal stack is still running and its words are unchanged
+- [ ] If the test port is already in use, the run fails before the tests start with a message that names the port and how to change it, not with a stack trace or a hang
+
+Base URL and waiting
+
+- [ ] The tests get the app's base URL in one place (a session fixture), built from the test port (or read with `docker compose -p <test project> port app 8000`). It is re-read after every container restart if the port can change. No test hard-codes `localhost:8000`
+- [ ] Nothing waits with a fixed `sleep`. Every wait is a poll with a deadline (`up --wait --wait-timeout`, or polling `docker compose ps` / an HTTP request until it succeeds), and a timeout fails with a message saying what was being waited for, plus the last `docker compose logs` of the services involved
+
+Lifecycle and cleanup
+
+- [ ] Before starting, the run removes a leftover test stack from an earlier aborted run (`down -v` on the test project), so a stale volume or container never leaks state into a new run
+- [ ] After the run, `down -v --remove-orphans` on the test project always runs: when all tests pass, when a test fails, when a test errors, and on Ctrl-C. Afterwards `docker ps -a` and `docker volume ls` show nothing from the test project
+- [ ] An opt-in variable (for example `VOCABKASTEN_IT_KEEP=1`) keeps the stack after the run for debugging and prints the command to remove it. Unset (the default), the stack is removed
+- [ ] When Docker or Docker Compose is missing, or the daemon isn't reachable, `make test-integration` fails (non-zero exit) with one line saying which, instead of passing or skipping silently
+
+Scenarios (one or more tests each, in `integration/`)
+
+- [ ] 1. Healthy start: `up -d --build --wait` returns 0, and `docker compose ps` reports both `db` and `app` as `running` and `healthy`
+- [ ] 2. Built frontend: `GET /` is 200, `text/html`, `Cache-Control: no-cache`, and contains `<div id="root">`. A script under `/assets/` that `index.html` links to (found by parsing the HTML, not a hard-coded hash) is 200 with `Cache-Control: public, max-age=31536000, immutable`
+- [ ] 3. SPA fallback: `GET /review` and `GET /vocabulary/<id of an existing entry>` are 200 with the same body as `GET /`. `GET /missing.png` is 404. `GET /api/nope` is 404 with `application/json` and a `detail` field
+- [ ] 4. API through the container: create (201), list (contains it), get (200), submit a review (200, `interval_days` changes as in `openapi.yaml`), dashboard (counts reflect the entry and the review), delete (204), then get is 404 and the list no longer contains it
+- [ ] 5. Data in Postgres: after creating an entry over HTTP, `docker compose exec db psql` with the test credentials finds its term in the entries table. `/data/vocabkasten.db` does not exist in the app container (the image's SQLite default isn't used)
+- [ ] 6. Persistence: an entry created before `docker compose restart app` is still returned by `GET /api/entries/<id>` once the app is healthy again
+- [ ] 7. Postgres not reachable from the host: `docker compose port db 5432` prints no mapping (or exits non-zero), and `docker inspect` of the db container shows no published ports. The check does not rely on "nothing answers on localhost:5432", which another local Postgres could break
+- [ ] 8. Non-root: the app's main process (PID 1 in the app container) runs as uid 1000, checked from `/proc/1/status` or `docker compose top`, not only from `exec id -u`
+- [ ] 9. Recovery after `docker compose restart db`: once `db` is healthy again, the **first** request to an endpoint that reads the database (for example `GET /api/entries`) returns 200 and lists the entry created before the restart, and a following `POST /api/entries` returns 201. The app container was not restarted in between (same container `StartedAt`)
+
+Scenario 9 test-first, and the fix
+
+- [ ] The scenario 9 test is committed before the fix, without `xfail` or `skip`, and fails against the unfixed code in 3 of 3 runs (deterministic: the app's health check must not be able to consume the dead connection before the test's first request, for example by making that request right after `db` is healthy, or by lengthening the app's health check interval in the test override only). The failing output (the 500 on the first request) is pasted in the PR description with the commit hash
+- [ ] `make_engine` in `backend/app/database.py` creates the engine with `pool_pre_ping=True` (for every dialect; SQLite keeps its foreign-key listener), with a one-line comment saying why
+- [ ] After the fix, scenario 9 passes in 3 of 3 runs
+- [ ] A backend test covers the fix without Docker: on Postgres (`VOCABKASTEN_TEST_DATABASE_URL` set), it opens a connection through the app, kills that server connection (`pg_terminate_backend` from a second connection), and checks that the next request is 200. It fails without `pool_pre_ping`, and on SQLite it is skipped with a reason. Plain `uv run pytest` in `backend/` still passes on SQLite
+
+Data between tests
+
+- [ ] Tests don't depend on each other or on their order: each starts by deleting all entries through the API on the throwaway database (or uses unique terms and checks only its own data), and `uv run pytest -k <one scenario>` passes on its own. Tests that restart containers (6, 9) wait until the stack is healthy again before ending
+
+Make, CI and docs
+
+- [ ] `make test-integration` (listed by `make help`) runs the whole flow from the repo root: no `.env` needed, the stack is started and removed, and the exit code is pytest's. `make test` is unchanged (it doesn't need Docker)
+- [ ] A new CI job `integration` in `.github/workflows/ci.yml` runs the same flow on `ubuntu-latest`, prints `docker compose version`, has a `timeout-minutes`, prints `docker compose logs` of the test project when the job fails, and removes the stack in an `if: always()` step. Required or report-only as the owner decides (question 1)
+- [ ] The pushed run shows the `integration` job with all 9 scenarios passing, and the existing jobs still green
+- [ ] Root `README.md` "Testing" lists `make test-integration`, what it needs (Docker only, plus uv), and that it never touches your `.env`, volume or image. The Make targets table lists it
+- [ ] `_docs/testing-standards.md`: §3 has a row for the compose integration tests (what they prove, where, [Exists]), §11 has their commands, §12 has the CI gate row
+- [ ] `_docs/tasks.md` §1 "Current state" mentions the integration tests and the `pool_pre_ping` fix
+
+## Out of scope
+
+- Playwright E2E against the compose stack, including the test clock bind mount: #56 (T29). This task only makes the test override and stack lifecycle reusable for it
+- Bad-configuration scenarios (missing `.env` value, wrong password, password not in the logs): later, agreed with the owner 2026-11-27. Proposed follow-up, not filed
+- Postgres for the backend unit test job in CI (a `services: postgres:` block so `VOCABKASTEN_TEST_DATABASE_URL` tests, including the new `pool_pre_ping` test, run in CI): proposed follow-up, not filed
+- Caching Docker layers in CI (buildx GitHub Actions cache) to speed up the `integration` job: proposed follow-up, not filed
+- What the app answers while Postgres is down (500 vs. 503, a readiness endpoint): not part of scenario 9
+- Deployment and CD
+
+## Constraints
+
+- Files: new `integration/` (tests, `conftest.py`, its uv project files, a committed test env file if used), new `docker-compose.test.yaml`, `backend/app/database.py` (only `pool_pre_ping`), one new backend test file or test in `backend/tests/test_database.py`, `Makefile`, `.github/workflows/ci.yml`, `README.md`, `_docs/testing-standards.md`, `_docs/tasks.md`. `docker-compose.yaml`, `Dockerfile` and `.env.example` stay unchanged; if one has to change, say why in the PR
+- Tools: pytest and httpx only, managed with uv (AGENTS.md). Docker is driven with `subprocess` calling the `docker compose` CLI; no testcontainers or other new libraries
+- The test credentials are throwaway values used only by the test stack; use letters, digits, `-` and `_` (they go into a URL)
+- Follow `_docs/testing-standards.md` (no skips to get green, a flaky test is a bug)
+- Commit separately: (1) the test stack and scenarios 1–8 green, (2) scenario 9 failing, (3) the `pool_pre_ping` fix and its backend test, (4) Make target, CI job and docs
+- Expected effort: 2 to 3 hours, most of it the stack lifecycle and CI
+
+## Open questions for the owner
+
+1. CI job: required or report-only? Recommended: report-only (`continue-on-error: true`) for a week, then required, as with `e2e`
+2. Test host port: recommended a fixed `127.0.0.1:18000`, changeable with an env variable (for example `VOCABKASTEN_IT_PORT`). A random port avoids every conflict but can change on `restart app`, and #56 needs a stable URL
+3. Layout: recommended `integration/` as its own uv project (`pyproject.toml` with pytest and httpx as dev dependencies, `uv.lock`, `package = false`), like `e2e/` is its own npm package, instead of reusing `backend/`'s environment
+4. `make test` or only `make test-integration`? Recommended only `make test-integration`: it needs Docker, builds an image and takes minutes
+5. Test image tag `vocabkasten-it` (so the owner's `vocabkasten` tag is never overwritten): recommended yes
+
 ## 5. GitHub Issues
 
 Done on 2026-11-08: the backlog and decisions D1–D5 were approved, and issues #1–#15 were filed in priority order, P0 first. Each issue is labeled with its priority and area.
@@ -2201,5 +2307,7 @@ Filed later: #23 (T20) on 2026-11-08, a follow-up from #5 approved by the owner.
 Filed later: #36 (T23, Makefile) on 2026-11-13. Not filed yet: T21 and T22, two wording tasks from the owner's manual test on 2026-11-11 (option A for both).
 
 Filed later: #46 (T24) by the owner, groomed 2026-11-26.
+
+Filed later: #55 (T28) and #56 (T29) by the owner on 2026-11-27. #55 groomed 2026-11-27; #56 is groomed after #55 is done.
 
 Groomed by the PM so far: #1 (T02). Once an issue is groomed, the issue is the source of truth; its section here is kept in sync.
