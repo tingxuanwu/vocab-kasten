@@ -26,6 +26,7 @@ Use only what is listed as installed. Installing anything else needs an issue th
 | Backend | pytest, FastAPI's `TestClient` (`httpx`), SQLite, `tzdata`. `uv` manages dependencies (see `backend/README.md` Setup) | |
 | Contract test | `backend/tests/test_contract.py` (T11, #12): `openapi.yaml` checked against FastAPI's generated schema, in plain pytest with PyYAML and no extra package | |
 | End-to-end | **[Exists]** T14 (#43): Playwright (`@playwright/test`), Chromium only, in its own npm package `e2e/` at the repository root (`e2e/package.json`, `e2e/playwright.config.ts`). Browsers are installed with `npx playwright install chromium` | |
+| Compose integration | **[Exists]** T28 (#55): pytest and httpx in their own uv project `integration/`, driving Docker through the `docker compose` CLI with `subprocess` (no testcontainers) | |
 | CI | GitHub Actions | **[Exists]** T04: `.github/workflows/ci.yml`, a `backend` job and a `frontend` job |
 | Coverage | | `@vitest/coverage-v8` and `pytest-cov`. **[Proposed]** as a report-only CI step (§12) |
 | Accessibility | **[Exists]** T14 (#43): `@axe-core/playwright` in `e2e/`, used only by `e2e/tests/accessibility.spec.ts` (§10) | No axe in unit tests (§10) |
@@ -96,6 +97,7 @@ The project has three kinds of integration test. The table shows what each one p
 | **Component and route tests** | A route renders the right state and calls the service correctly: loading, empty, error, navigation, query caching | `src/test/*.test.tsx` | [Exists] |
 | **API tests** | HTTP endpoints, validation, status codes, persistence and cascade deletes against a real SQLite database | `backend/tests/test_entries.py`, `test_reviews.py`, `test_dashboard.py` | [Exists] (#5 to #8) |
 | **Contract test** | `openapi.yaml` and FastAPI's generated schema agree | `backend/tests/test_contract.py` | [Exists] (#12) |
+| **Compose integration tests** | The Docker image works on PostgreSQL with `docker-compose.yaml`: healthy start, built frontend and cache headers, page URL fallback, the API, data in Postgres, persistence across an app restart, no Postgres port on the host, non-root app process, recovery after a Postgres restart. Run against their own stack (project `vocabkasten-it`, `docker-compose.test.yaml`, throwaway credentials), never the owner's `.env`, stack, volume or image | `integration/tests/` (own uv project: pytest and httpx, Docker driven through the `docker compose` CLI) | [Exists] (T28, #55) |
 
 ### Service tests [Exists]
 
@@ -388,6 +390,18 @@ The MVP is a single-user app with no auth or secrets, so the risks are mostly in
 
 `npm test` runs `playwright test`, which starts two servers itself and stops them afterwards: the backend (`uv run uvicorn app.main:app --port 8000` in `backend/`, with `VOCABKASTEN_DATABASE_URL` pointing to a new SQLite file in a temporary folder and `VOCABKASTEN_CLOCK_OFFSET_FILE` set) and the frontend dev server (`npm run dev` in `frontend/`, port 8080). Ports 8000 and 8080 must be free, so stop `make run` first. The development database `backend/data/vocabkasten.db` is never used. The temporary folder is removed after the run.
 
+### Compose integration tests [Exists, T28] (run from the repo root)
+
+| Purpose | Command |
+| --- | --- |
+| Needs | Docker with the compose plugin, and uv. No `.env` |
+| Run all tests | `make test-integration` (same as `cd integration && uv run pytest`) |
+| One scenario | `cd integration && uv run pytest -k postgres_restart` |
+| Another host port (default `127.0.0.1:18000`) | `VOCABKASTEN_IT_PORT=18001 make test-integration` |
+| Keep the stack for debugging | `VOCABKASTEN_IT_KEEP=1 make test-integration`; the run prints the `down -v` command that removes it |
+
+The run removes a leftover test stack first, builds the image as `vocabkasten-it`, waits with `up --wait`, and always runs `down -v --remove-orphans` on the project `vocabkasten-it` afterwards, also after failures and Ctrl-C.
+
 ---
 
 ## 12. CI quality gates [Exists, T04]
@@ -404,6 +418,7 @@ CI runs on every push and pull request (spec §10). It's continuous integration 
 | `uv run pytest` passes | Yes | Now |
 | Contract test (`openapi.yaml` vs. generated schema) | Yes | T11. It exists (`backend/tests/test_contract.py`) and runs as part of `uv run pytest` in the `backend` job (§11) |
 | Playwright E2E | Yes, once stable for a week. Report-only before that (`e2e` job, `continue-on-error: true`) | T14 (#43). Runs in CI |
+| Compose integration tests (`make test-integration`) | Yes, once stable for a week. Report-only before that (`integration` job, `continue-on-error: true`) | T28 (#55). Runs in CI |
 | `npm audit --audit-level=high` | No, report only | **[Proposed]** |
 | Coverage report | No, report only. Never a percentage gate | **[Proposed]**, needs `@vitest/coverage-v8` and `pytest-cov` |
 

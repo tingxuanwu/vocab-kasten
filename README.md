@@ -73,6 +73,7 @@ The ports are fixed: the backend uses 8000 and the frontend uses 8080.
 | `make run-frontend` | Start the dev server on http://localhost:8080 (proxies /api to port 8000) |
 | `make test` | Run backend tests (pytest), then frontend tests (vitest); fail if either fails |
 | `make test-e2e` | Run the Playwright end-to-end tests (e2e/); starts both servers itself |
+| `make test-integration` | Run the integration tests (`integration/`) against their own docker compose stack; needs Docker |
 | `make lint` | Run frontend lint (eslint), then the type check (tsc); fail if either fails |
 | `make build` | Build the frontend |
 | `make docker-build` | Build the Docker image `vocabkasten` (frontend and backend in one image) |
@@ -131,13 +132,16 @@ cd backend && uv run pytest    # backend only
 cd frontend && npm test        # frontend only
 make lint                      # ESLint and tsc --noEmit
 make test-e2e                  # Playwright end-to-end tests (same as: cd e2e && npm test)
+make test-integration          # the Docker image on PostgreSQL, with docker compose (integration/)
 ```
 
 The backend has unit tests for the scheduling rules with a fixed clock, API integration tests that each use their own temporary SQLite file, a contract test that compares `openapi.yaml` with the generated schema, and a test of the delete cascade. The same backend tests also run on PostgreSQL when `VOCABKASTEN_TEST_DATABASE_URL` is set; see [`backend/README.md`](backend/README.md), "Test". The frontend has Vitest tests of the HTTP client, the components, and the error page shown when a page fails. The testing standards are in [`_docs/testing-standards.md`](_docs/testing-standards.md).
 
 End-to-end tests with Playwright live in their own package, `e2e/`, beside `backend/` and `frontend/`. Four journeys (capture then complete a word, review a due card, Again versus Remembered, delete updating the list and the dashboard), an axe accessibility scan of the four pages, and routing checks (a page opened by its URL or reloaded shows its own title and current navigation link; an unknown URL shows the 404 page) run in Chromium against the real frontend, backend and a new temporary SQLite database. `make test-e2e` starts both servers itself, on ports 8000 and 8080, so stop `make run` first; it never touches the development database. Before the first run: `make install`, then `cd e2e && npm ci && npx playwright install chromium` (add `--with-deps` if system libraries are missing). The backend's time is moved forward through a test-only clock offset file (`VOCABKASTEN_CLOCK_OFFSET_FILE`, see [`backend/README.md`](backend/README.md)).
 
-GitHub Actions CI runs the backend and frontend checks as two separate jobs on every pull request and every push to `main`. A third job, `e2e`, runs the Playwright suite and uploads its HTML report; it is report-only for now, so a red `e2e` job doesn't fail the run.
+Integration tests against docker compose live in `integration/`, their own uv project with pytest and httpx. `make test-integration` builds the image, starts the app on PostgreSQL with `docker-compose.yaml` plus the test-only `docker-compose.test.yaml`, and checks it over HTTP: a healthy start, the built frontend and its cache headers, the page URL fallback, the API, that the data is in Postgres and survives an app restart, that Postgres has no port on your machine, that the app runs as a non-root user, and that the app recovers when Postgres restarts. It needs only Docker (with the compose plugin) and uv; no `.env`. It never touches your `.env`, your compose stack, its volume or your `vocabkasten` image: the test stack has its own project name (`vocabkasten-it`), throwaway credentials (`integration/compose-test.env`), image tag `vocabkasten-it` and volume, runs on `127.0.0.1:18000` (so it can run next to `make compose-up`), and is always removed with `down -v` afterwards. Set `VOCABKASTEN_IT_PORT` to use another port, or `VOCABKASTEN_IT_KEEP=1` to keep the stack for debugging; the run then prints how to remove it.
+
+GitHub Actions CI runs the backend and frontend checks as two separate jobs on every pull request and every push to `main`. A third job, `e2e`, runs the Playwright suite and uploads its HTML report, and a fourth, `integration`, runs `make test-integration`; both are report-only for now, so a red `e2e` or `integration` job doesn't fail the run.
 
 ## How this project is built
 

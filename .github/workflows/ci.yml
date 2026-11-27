@@ -125,3 +125,44 @@ jobs:
             e2e/test-results/
           retention-days: 7
           if-no-files-found: ignore
+
+  # Integration tests against the docker compose stack (T28, #55): the built image
+  # on PostgreSQL, under its own project `vocabkasten-it`. Same as
+  # `make test-integration`.
+  integration:
+    name: integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Report-only for now, like `e2e` (_docs/testing-standards.md §12).
+    continue-on-error: true
+    env:
+      # Keep the stack after pytest, so the next step can print its logs on a
+      # failure. The last step always removes it.
+      VOCABKASTEN_IT_KEEP: "1"
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: integration/uv.lock
+      - name: Docker and Compose versions
+        run: |
+          docker version
+          docker compose version
+      # uv reads the Python version from integration/.python-version.
+      - name: Install dependencies
+        working-directory: integration
+        run: uv sync --locked
+      - name: Run integration tests
+        run: make test-integration
+      - name: Print compose logs
+        if: failure()
+        run: >-
+          docker compose -p vocabkasten-it --env-file integration/compose-test.env
+          -f docker-compose.yaml -f docker-compose.test.yaml logs --no-color
+      - name: Remove the test stack
+        if: always()
+        run: >-
+          docker compose -p vocabkasten-it --env-file integration/compose-test.env
+          -f docker-compose.yaml -f docker-compose.test.yaml down -v --remove-orphans
