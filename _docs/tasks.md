@@ -135,7 +135,7 @@ Tasks are listed in implementation order. Issues were filed by priority, P0 firs
 | T26 | [#50](https://github.com/tingxuanwu/vocab-kasten/issues/50) | PostgreSQL: the backend runs on Postgres as well as SQLite; backend tests on both. Done together with the owner, step by step | P1 | Backend | T25 |
 | T27 | [#52](https://github.com/tingxuanwu/vocab-kasten/issues/52) | docker-compose: Postgres and the app together, settings from `.env`, health checks. Done together with the owner, step by step | P1 | Tooling | T25, T26 |
 | T28 | [#55](https://github.com/tingxuanwu/vocab-kasten/issues/55) | Integration tests (pytest + httpx, `integration/`) against an isolated docker-compose test stack; fixes `pool_pre_ping` (scenario 9) | P1 | Testing | T27 |
-| T29 | [#56](https://github.com/tingxuanwu/vocab-kasten/issues/56) | Playwright E2E against the docker-compose stack. Groomed after T28 | P1 | Testing | T28 |
+| T29 | [#56](https://github.com/tingxuanwu/vocab-kasten/issues/56) | Playwright E2E against the docker-compose stack (`make test-e2e-compose`, project `vocabkasten-e2e`, bind-mounted test clock); `make test-e2e` unchanged | P1 | Testing | T28 |
 
 **Order, not dependency:** T18 comes after T06 and before T07. It only needs T05, but it changes `app/config.py`, `app/database.py` and `tests/conftest.py`, which T07 to T10 build on, so it goes in before the endpoints. T18 was filed after the others, so its ID is out of order in this table. T19 comes after T18 and before T09: it only needs T05, but T09 is the first task that writes review events and intervals above 1 (T07 and T08 only write 1 or null, through the scheduling service), so the contract, schemas and database should reject invalid intervals by then. Its ID is out of order for the same reason. T20 only needs T07 and can go in any time after it. It was filed later as a follow-up from #5, so it is listed last.
 
@@ -2294,6 +2294,109 @@ Make, CI and docs
 4. `make test` or only `make test-integration`? Recommended only `make test-integration`: it needs Docker, builds an image and takes minutes
 5. Test image tag `vocabkasten-it` (so the owner's `vocabkasten` tag is never overwritten): recommended yes
 
+### T29: Playwright E2E against the docker-compose stack ([#56](https://github.com/tingxuanwu/vocab-kasten/issues/56))
+
+**Priority:** P1. **Depends on:** #55 (T28, done). **Backlog ID:** T29. Groomed 2026-11-27.
+
+Step 4b of the owner's Docker plan. The owner reviews this grooming before implementation; see "Open questions for the owner" at the end.
+
+## Goal
+
+`make test-e2e-compose` runs the existing Playwright suite (`e2e/`) unchanged against its own compose stack: the Docker image with the built frontend, on PostgreSQL, under a separate project with throwaway credentials and volume, with the backend's test clock moved through a bind-mounted host folder. The stack is started and always removed through the #55 lifecycle (`integration/stack.py`). `make test-e2e` and the existing `e2e` CI job keep running against the dev servers on SQLite, unchanged.
+
+## Checked against the code (2026-11-27)
+
+- `e2e/playwright.config.ts`: two `webServer`s (backend `uvicorn` on 8000 with a temporary SQLite file and `VOCABKASTEN_CLOCK_OFFSET_FILE`; Vite on 8080), `reuseExistingServer: false`, `workers: 1`, `globalTeardown` removes the temp folder. `use.baseURL` is `FRONTEND_URL` (`http://localhost:8080`); the `api` fixture (`support/fixtures.ts`) uses `BACKEND_URL` (`http://localhost:8000`). Both come from `support/env.ts`, which also creates the temp folder with `mkdtempSync` (mode `0700`) and shares it with worker processes through `VOCABKASTEN_E2E_DIR`
+- `e2e/support/clock.ts` writes the offset with `writeFileSync(CLOCK_OFFSET_FILE, ...)`; `backend/app/clock.py` reads the file on every `get_now()`; a missing or empty file means offset 0
+- The frontend calls relative `/api` (`frontend/src/services/http.ts`; `VITE_API_BASE_URL` is unset in the image build). In the container, FastAPI serves pages and `/api` from one origin, so CORS (`backend/app/config.py`, default origin `http://localhost:8080`) is not involved. `backend/app/frontend.py` answers page URLs without a dot with `index.html`, so `/does-not-exist/deeper` (routing spec) still shows the app's 404 page
+- `integration/stack.py` hard-codes project `vocabkasten-it`, port env `VOCABKASTEN_IT_PORT` (default 18000), the two compose files and `compose-test.env`; it already has the leftover removal, port check, `up --wait`, `remove_completely()` (retries `down -v`, ignores Ctrl-C) and Docker checks. It has no command line entry point; only pytest fixtures call it
+- `docker-compose.test.yaml`: `image: vocabkasten-it`, `ports: !override` to `127.0.0.1:${VOCABKASTEN_IT_PORT:-18000}:8000`, app health check `interval: 1h`. It does not set `VOCABKASTEN_CLOCK_OFFSET_FILE`, and `docker-compose.yaml` must never set it
+- The app runs as uid 1000 (`Dockerfile`). In this Codespace the host user is also uid 1000 and the Docker daemon sees the Codespace's file system, so a bind mount of a temp folder works. On GitHub's `ubuntu-latest` the runner user is uid 1001, so a folder or file the container must read has to be world-readable. Checked: a `0700` folder from `mkdtemp` mounted `:ro` is readable by uid 1000 (same owner) and **not** by uid 1001 (`Permission denied`)
+- If a bind-mount source folder does not exist when the container starts, Docker creates it owned by root, and the test runner can no longer write into it
+- Postgres vs. SQLite in the UI: search filters in Python (`backend/app/api/entries.py`), not in SQL, so case and umlaut matching is the same; the list orders by `created_at desc, id desc` and the review queue by `next_review_at, id`, both deterministic; timestamps are set by the app through `get_now()`, never by the database. IDs keep counting up on Postgres after the reset (sequence), but no spec uses a fixed ID. The "Again and Remembered" spec already reads which card comes first. So no spec is expected to behave differently; the criteria still ask for repeated runs to catch flakes
+
+## Acceptance criteria
+
+The switch
+
+- [ ] One environment variable, `E2E_TARGET`, picks the target. Unset or `dev`: exactly today's behaviour (both `webServer`s, SQLite, ports 8000/8080). `compose`: no `webServer` at all, and one base URL for pages and the `api` fixture. Any other value fails before any test with a message naming the allowed values
+- [ ] In compose mode the base URL is `http://127.0.0.1:<port>` (not `localhost`, which can resolve to `::1` while the port is bound to `127.0.0.1` only), defined in one place (`e2e/support/env.ts`), and no spec file changes its URLs or gets a `test.skip` for compose mode
+- [ ] At the start, the run prints one line with the target and base URL (for example `E2E target: compose (http://127.0.0.1:18100, project vocabkasten-e2e)`), so a CI log or report shows which stack was tested
+- [ ] `make test-e2e` and `cd e2e && npm test` without `E2E_TARGET` behave as before: they start both dev servers, pass, and don't need Docker. The existing CI `e2e` job is unchanged and green
+
+The E2E stack, isolated
+
+- [ ] The stack is `docker-compose.yaml` + `docker-compose.test.yaml` + a new committed `docker-compose.e2e.yaml` (header: test-only, for E2E), with `--env-file integration/compose-test.env`, under its own project name `vocabkasten-e2e` (one constant), different from `vocab-kasten` and from `vocabkasten-it`. The code refuses `vocab-kasten`, as `check_project_name` does today
+- [ ] The app's host port defaults to `127.0.0.1:18100`, changeable with `VOCABKASTEN_E2E_PORT`; if the port is in use, the run stops before `up` with a message naming the port and the variable, and no tests run
+- [ ] The E2E image gets its own tag (`vocabkasten-e2e`); `docker image inspect vocabkasten` shows the same ID before and after a run (when it existed)
+- [ ] The E2E stack and the integration stack can run at the same time: `make test-integration` and `make test-e2e-compose` started in two terminals both pass, and neither removes the other's containers or volume
+- [ ] With the owner's stack running (`make compose-up` on 8000), `make test-e2e-compose` passes, and afterwards the owner's stack is still running and its words are unchanged (owner check)
+- [ ] `.env`, the `vocab-kasten` project, the `vocab-kasten_pgdata` volume and the `vocabkasten` image are never used: the run passes with no `.env`, and with `POSTGRES_USER`/`POSTGRES_PASSWORD`/`POSTGRES_DB` exported as other values
+
+The test clock
+
+- [ ] `VOCABKASTEN_CLOCK_OFFSET_FILE` is set only in `docker-compose.e2e.yaml`; `grep VOCABKASTEN_CLOCK docker-compose.yaml docker-compose.test.yaml Dockerfile` finds nothing, and in the integration stack `docker compose -p vocabkasten-it exec app env` does not contain it
+- [ ] The run creates a new host folder for the clock before `up` (so Docker never creates it as root), bind-mounts it read-only (`:ro`) into the app container, and the e2e override refuses to start without the folder (`${VAR:?message}` interpolation, not an empty default)
+- [ ] The folder is readable and the file readable by any uid (`0755` folder, `0644` file, set explicitly, not left to `mkdtemp` and the umask), and writable by the test runner. Checked: `docker compose -p vocabkasten-e2e exec app cat <container path>` prints the offset the test last wrote; the CI job (runner uid 1001, container uid 1000) passes the clock-dependent specs
+- [ ] `moveClockForwardHours` in a spec changes the next API answer in the container: `review.spec.ts`, `capture-and-complete.spec.ts` and the Review step of `accessibility.spec.ts` pass in compose mode
+- [ ] The folder is removed after the run (with the stack), also after a failure
+
+Lifecycle and cleanup (reusing #55)
+
+- [ ] The stack is started and removed through `integration/stack.py` (made configurable for the E2E target: project, port variable, default port, compose files, image tag), not by a second copy of the logic in TypeScript or shell. The integration tests still pass unchanged (`make test-integration`)
+- [ ] `E2E_TARGET=compose npx playwright test` in `e2e/` works on its own (Playwright `globalSetup`/`globalTeardown` call the stack), so `-g "<name>"` runs one test against a fresh stack. `make test-e2e-compose` is a thin wrapper
+- [ ] Before `up`, a leftover `vocabkasten-e2e` stack from an aborted run is removed (`down -v`), so every run starts on an empty database
+- [ ] After the run, `down -v --remove-orphans` on `vocabkasten-e2e` always runs: after passing tests, a failing test, a failing `up` (for example a broken build), and Ctrl-C during `up` and during the tests. Afterwards `docker ps -a --filter label=com.docker.compose.project=vocabkasten-e2e` and `docker volume ls` with the same filter show nothing
+- [ ] `VOCABKASTEN_E2E_KEEP=1` keeps the stack (and clock folder) and prints the command that removes both; unset, they are removed
+- [ ] Docker missing, Compose missing, or the daemon unreachable: `make test-e2e-compose` fails with one line saying which, non-zero exit, no tests run
+- [ ] The exit code of `make test-e2e-compose` is Playwright's (non-zero on a failing test)
+
+Data between tests
+
+- [ ] The existing `cleanState` fixture (clock reset, `deleteAllEntries()` through the API) is the reset in compose mode too, on the throwaway Postgres database; no direct database access from `e2e/`
+- [ ] Each spec passes alone in compose mode (`-g` on one test from each of the five spec files)
+
+Stability on Postgres
+
+- [ ] The full suite passes 3 of 3 times in a row with `make test-e2e-compose` locally, and in the pushed CI run. Any test that fails only in compose mode is fixed or gets an issue (testing standards §12: a flaky test is a bug); `accessibility.spec.ts` keeps `EXCLUDED_RULES` empty unless a new rule exclusion has a comment and a linked issue
+
+Make, CI and docs
+
+- [ ] `make test-e2e-compose` (listed by `make help`) needs Docker, uv, `npm ci` in `e2e/` and the Chromium install, but not `npm ci` in `frontend/` or `uv sync` in `backend/` (the image builds both); a missing tool fails with one line, as `make test-integration` does. `make test` is unchanged
+- [ ] A new CI job `e2e-compose` in `.github/workflows/ci.yml`: `ubuntu-latest`, `timeout-minutes` set, prints `docker compose version`, installs only uv (for `integration/`), the `e2e/` packages and Chromium, runs `make test-e2e-compose`, prints `docker compose -p vocabkasten-e2e ... logs` on `failure()`, removes the stack in an `if: always()` step, and uploads the report as an artifact with its own name (`playwright-report-compose`, so it doesn't clash with the `e2e` job's `playwright-report`). Report-only (`continue-on-error: true`) or required as the owner decides (question 1)
+- [ ] The pushed run shows `e2e-compose` with all specs passing, and `backend`, `frontend`, `e2e` and `integration` still green
+- [ ] Root `README.md` "Testing" and the Make targets table list `make test-e2e-compose`: what it needs, that it never touches your `.env`, stack, volume or image, the port and `VOCABKASTEN_E2E_PORT`/`VOCABKASTEN_E2E_KEEP`
+- [ ] `_docs/testing-standards.md`: §4 "Environment" and "Time" describe both targets and the bind-mounted clock; §11 has the commands; §12 has the CI gate row
+- [ ] `_docs/tasks.md` §1 "Current state" mentions E2E against compose
+- [ ] The header comment in `docker-compose.test.yaml` mentions that the E2E stack also builds on it
+
+## Out of scope
+
+- Moving the browser's clock (the dashboard's "today" comes from the browser): unchanged from #43
+- Replacing the dev-server `e2e` job with `e2e-compose`, or making either required: later, after a week of green runs (testing standards §12). Proposed follow-up, not filed
+- New E2E journeys or specs only for compose (for example a Postgres restart seen from the browser): proposed follow-up, not filed
+- Running E2E against the stack the owner started with `make compose-up`, or against a deployed app: never against the owner's data; deployment comes later in the Docker plan
+- Caching Docker layers in CI (buildx GitHub Actions cache), for `integration` and `e2e-compose`: proposed follow-up, not filed (already listed in #55)
+- Sharing one stack between the integration tests and E2E in one run: not worth the coupling; they stay separate
+- Firefox/WebKit: Chromium only, as in #43
+
+## Constraints
+
+- Files: `e2e/playwright.config.ts`, `e2e/support/*.ts` (new global setup file allowed), `e2e/package.json` (scripts only), `integration/stack.py` (configurable target and a small command line entry point; keep its existing behaviour and tests), new `docker-compose.e2e.yaml`, `docker-compose.test.yaml` (header comment only), `Makefile`, `.github/workflows/ci.yml`, `README.md`, `_docs/testing-standards.md`, `_docs/tasks.md`. Spec files (`e2e/tests/*.spec.ts`) change only if a test is wrong on both targets, with the reason in the PR. `docker-compose.yaml`, `Dockerfile`, `.env.example`, `backend/` and `frontend/` stay unchanged; if one has to change, say why in the PR
+- Tools: Playwright and the existing `e2e/` packages, `integration/`'s uv project (pytest/httpx already there; no new Python packages), the `docker compose` CLI. No testcontainers, no new npm packages
+- Never start, stop or remove the `vocab-kasten` project, and never pass `.env` to the E2E stack
+- Follow `_docs/testing-standards.md` (no skips to get green; a flaky test is a bug)
+- Commit separately: (1) `stack.py` made configurable plus the e2e override, (2) the Playwright switch and global setup/teardown, green locally, (3) Make target, CI job and docs
+- Expected effort: 2 to 3 hours
+
+## Open questions for the owner
+
+1. CI job `e2e-compose`: report-only or required? Recommended: report-only (`continue-on-error: true`) for a week, like `e2e` and `integration`
+2. Lifecycle owner: Playwright `globalSetup`/`globalTeardown` calling `integration/stack.py`, or only a make target with a shell trap? Recommended: `globalSetup`/`globalTeardown`, so `npx playwright test -g ...` works alone; the make target only sets `E2E_TARGET=compose`
+3. Separate project/port/image (`vocabkasten-e2e`, `127.0.0.1:18100`, `vocabkasten-e2e`) or reuse `vocabkasten-it`? Recommended: separate, so both suites can run at the same time and one never removes the other's stack
+4. Clock env in a third override file `docker-compose.e2e.yaml`, or added to `docker-compose.test.yaml`? Recommended: a third file, so the integration stack runs without any test clock and the clock variable exists only where it's used
+5. Make target `make test-e2e-compose`, or `E2E_TARGET=compose make test-e2e`? Recommended: a separate target (both work underneath), because it has different prerequisites (Docker) and `make help` should show it
+
 ## 5. GitHub Issues
 
 Done on 2026-11-08: the backlog and decisions D1–D5 were approved, and issues #1–#15 were filed in priority order, P0 first. Each issue is labeled with its priority and area.
@@ -2309,6 +2412,6 @@ Filed later: #36 (T23, Makefile) on 2026-11-13. Not filed yet: T21 and T22, two 
 
 Filed later: #46 (T24) by the owner, groomed 2026-11-26.
 
-Filed later: #55 (T28) and #56 (T29) by the owner on 2026-11-27. #55 groomed 2026-11-27; #56 is groomed after #55 is done.
+Filed later: #55 (T28) and #56 (T29) by the owner on 2026-11-27. #55 groomed 2026-11-27; #56 groomed 2026-11-27 after #55 was merged.
 
 Groomed by the PM so far: #1 (T02). Once an issue is groomed, the issue is the source of truth; its section here is kept in sync.
