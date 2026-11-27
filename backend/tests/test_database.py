@@ -18,7 +18,7 @@ from app.config import (
 )
 from app.database import make_engine
 from app.main import create_app
-from tests.conftest import fingerprint, sqlite_only, sqlite_url
+from tests.conftest import ON_SQLITE, TEST_DATABASE_URL_ENV, fingerprint, sqlite_only, sqlite_url
 
 PASSWORD = "s3cret"
 # PyMySQL, a MySQL driver: a real SQLAlchemy driver this project never installs.
@@ -87,6 +87,31 @@ def test_making_an_engine_does_not_create_the_file_or_connect(tmp_path):
     make_engine(sqlite_url(database_path)).dispose()
 
     assert not database_path.parent.exists()
+
+
+# Lost connections
+
+
+@pytest.mark.skipif(
+    ON_SQLITE, reason=f"needs a database server that can close a connection; set {TEST_DATABASE_URL_ENV}"
+)
+def test_a_request_after_the_server_closed_the_pooled_connection_succeeds(client, settings):
+    # A first request leaves an open connection in the app's pool.
+    assert client.get("/api/entries").status_code == 200
+
+    # The server closes it, as a PostgreSQL restart would. The timeout makes it wait until it's gone.
+    killer = make_engine(settings.database_url)
+    with killer.connect() as connection:
+        closed = connection.execute(
+            text(
+                "select pg_terminate_backend(pid, 5000) from pg_stat_activity "
+                "where datname = current_database() and pid <> pg_backend_pid()"
+            )
+        ).scalars().all()
+    killer.dispose()
+    assert closed and all(closed)
+
+    assert client.get("/api/entries").status_code == 200
 
 
 # Choosing the database

@@ -14,7 +14,8 @@ class Base(DeclarativeBase):
 
 def make_engine(database_url: URL | str) -> Engine:
     """An engine for any dialect SQLAlchemy can load. Doesn't connect yet."""
-    engine = create_engine(database_url)
+    # pool_pre_ping: test each pooled connection before use, so one closed by a database restart is replaced, not a 500.
+    engine = create_engine(database_url, pool_pre_ping=True)
     if engine.dialect.name == "sqlite":
         _enable_sqlite_foreign_keys(engine)
     return engine

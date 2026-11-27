@@ -1,18 +1,20 @@
 # Needs GNU make and a POSIX shell. Run every target from the repo root, or
 # from anywhere with `make -C /path/to/repo <target>`.
 # Tools: uv (backend) and npm (frontend). `make install` checks that both exist.
+# `make test-integration` needs Docker with the compose plugin, and uv.
 
 .DEFAULT_GOAL := help
-.PHONY: help install run-backend run-frontend run test test-e2e lint build docker-build docker-run compose-up compose-down
+.PHONY: help install run-backend run-frontend run test test-e2e test-integration lint build docker-build docker-run compose-up compose-down
 
 ROOT := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 BACKEND := $(ROOT)backend
 FRONTEND := $(ROOT)frontend
 E2E := $(ROOT)e2e
+INTEGRATION := $(ROOT)integration
 
 help: ## Show this list of targets
 	@grep -E '^[a-z0-9-]+:.*## ' $(firstword $(MAKEFILE_LIST)) | \
-		awk -F ':.*## ' '{ printf "  make %-14s %s\n", $$1, $$2 }'
+		awk -F ':.*## ' '{ printf "  make %-17s %s\n", $$1, $$2 }'
 
 install: ## Install backend (uv sync) and frontend (npm ci) dependencies
 	@missing=0; \
@@ -53,6 +55,17 @@ test: ## Run backend tests (pytest), then frontend tests (vitest); fail if eithe
 # stop `make run` first. Needs `npm ci` in frontend/ and e2e/, and `npx playwright install chromium`.
 test-e2e: ## Run the Playwright end-to-end tests (e2e/); starts both servers itself
 	cd "$(E2E)" && npm test
+
+# Builds the image as `vocabkasten-it` and starts its own compose stack (project vocabkasten-it, app on
+# 127.0.0.1:18000, throwaway credentials from integration/compose-test.env), then always removes it with
+# `down -v`. Your .env, your stack, its volume and the `vocabkasten` image are never used.
+# VOCABKASTEN_IT_PORT=<port> picks another port; VOCABKASTEN_IT_KEEP=1 keeps the stack for debugging.
+test-integration: ## Run the integration tests (integration/) against their own docker compose stack; needs Docker
+	@command -v uv >/dev/null 2>&1 || { echo "Missing tool: uv. Install it as described in backend/README.md (Setup)."; exit 1; }; \
+	command -v docker >/dev/null 2>&1 || { echo "Docker is not installed: no docker command found. Install Docker."; exit 1; }; \
+	docker compose version >/dev/null 2>&1 || { echo "Docker Compose is not installed: docker compose version failed. Install the compose plugin."; exit 1; }; \
+	docker info >/dev/null 2>&1 || { echo "The Docker daemon is not reachable: docker info failed. Start Docker and try again."; exit 1; }
+	cd "$(INTEGRATION)" && uv run pytest
 
 lint: ## Run frontend lint (eslint), then the type check (tsc); fail if either fails
 	@rc=0; \
