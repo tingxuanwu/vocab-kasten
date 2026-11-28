@@ -1,11 +1,11 @@
 # VocabKasten MVP backlog
 
 **Status:** Approved. Tasks are filed as GitHub Issues (linked in §3).
-**Assessed:** 2026-11-07, against `_docs/spec.md`, `openapi.yaml`, and the code in `frontend/`. Current state updated 2026-11-09.
+**Assessed:** 2026-11-07, against `_docs/spec.md`, `openapi.yaml`, and the code in `frontend/`. Current state updated 2026-11-28.
 
 ## 1. Repository assessment
 
-### Current state (updated 2026-11-27)
+### Current state (updated 2026-11-28)
 
 Update this table when an issue changes what exists. It replaces the status table that used to be in `_docs/testing-standards.md` §0. Don't record test counts here; QA reports them on each issue.
 
@@ -13,14 +13,15 @@ Update this table when an issue changes what exists. It replaces the status tabl
 | --- | --- |
 | Frontend | React 19, TypeScript (`strict`), TanStack Router and Query, Vite 8, Tailwind, Radix/shadcn UI. A client-only single-page app: `index.html` loads `src/main.tsx`, and nothing renders on a server. TanStack Start, its Lovable Vite config and nitro were removed (T24, #46). The UI is largely complete. All data access goes through `VocabService` (`src/services/types.ts`). The app runs on the backend: `src/services/index.ts` selects the HTTP client (`src/services/http.ts`, #9), with nothing in `localStorage` (#10). `src/services/mock.ts` is an in-memory test double for component tests, and `scheduler.ts` is gone; scheduling lives in the backend (#10). Finished review cards no longer come back (#1) |
 | Frontend tooling | Vitest tests pass. `npx tsc --noEmit` passes. `npm run lint` exits 0 (7 `react-refresh` warnings remain). `npm` is the package manager; only `package-lock.json` exists (#11) |
-| Backend | FastAPI, SQLAlchemy, SQLite, pytest, managed with `uv`. Done: skeleton (#2), models and schemas (#3), scheduling (#4), database URL (#19), entries create/get/list/search (#5), update/delete (#6), interval constraints (#21), review queue, submission and events (#7), dashboard (#8). All MVP endpoints in `openapi.yaml` exist. The engine uses `pool_pre_ping`, so the app recovers after a PostgreSQL restart instead of answering 500 (T28, #55) |
+| Backend | FastAPI, SQLAlchemy, SQLite or PostgreSQL (psycopg), pytest, managed with `uv`. Done: skeleton (#2), models and schemas (#3), scheduling (#4), database URL (#19), entries create/get/list/search (#5), update/delete (#6), interval constraints (#21), review queue, submission and events (#7), dashboard (#8). All MVP endpoints in `openapi.yaml` exist. The engine uses `pool_pre_ping`, so the app recovers after a PostgreSQL restart instead of answering 500 (T28, #55). It runs on PostgreSQL as well as SQLite, and the backend tests also run on PostgreSQL when `VOCABKASTEN_TEST_DATABASE_URL` is set (T26, #50). Tables are still created at startup, without migrations (D2, F2) |
+| Docker | Two-stage `Dockerfile` (T25, #48): a Node stage builds the frontend, and the Python stage runs FastAPI with uvicorn as a non-root user, serving `/api` and the built frontend from one origin, with a health check on `GET /api/dashboard`. On its own the image uses SQLite in the volume `vocabkasten-data`. `docker-compose.yaml` (T27, #52) adds PostgreSQL (`postgres:17-alpine`): settings from the git-ignored `.env`, the app starts only after Postgres is healthy, only the app's port is published, and the data is in the volume `pgdata`. Not deployed anywhere yet (F10, F11) |
 | Integration | HTTP client `createHttpService` and the Vite dev proxy for `/api` to port 8000 done (#9). The app runs on the backend: every page reads and writes through the HTTP client, queries retry once for temporary failures, and pages show their errors when the backend is down (#10) |
 | Contract test | `backend/tests/test_contract.py` compares `openapi.yaml` with the generated schema and runs with `uv run pytest` (#12) |
 | End-to-end tests | Playwright suite in the root `e2e/` package (T14, #43): 4 journeys, an axe scan of the four pages and routing checks for direct loads, reloads and unknown URLs (`routing.spec.ts`, T24, #46), run with `make test-e2e` (or `cd e2e && npm test`) against its own docker compose stack (T29, #56): the Docker image on PostgreSQL, project `vocabkasten-e2e`, app on 127.0.0.1:18100, started and always removed by Playwright's global setup and teardown through `integration/stack.py`, with a guard so it only ever runs against that stack. The backend's time moves through the test-only `VOCABKASTEN_CLOCK_OFFSET_FILE` in a bind-mounted folder, set only in `docker-compose.e2e.yaml` |
 | Compose integration tests | `integration/` (T28, #55), its own uv project: pytest and httpx check the Docker image on PostgreSQL through `docker-compose.yaml` plus the test-only `docker-compose.test.yaml` (9 scenarios, including recovery after a Postgres restart). `make test-integration` starts its own stack (project `vocabkasten-it`, port 127.0.0.1:18000, throwaway credentials) and always removes it; it never uses `.env` or the owner's stack, volume or image |
 | CI | `.github/workflows/ci.yml` (T04, #39): a `backend` job and a `frontend` job on every pull request and push to `main`, plus a report-only `e2e` job (`continue-on-error: true`) that runs Playwright against the compose stack (T14, #43; T29, #56) and a report-only `integration` job that runs `make test-integration` (T28, #55) |
-| Tooling | `Makefile` at the repo root (T23, #36): `make install`, `make run` (both dev servers), `make test`, `make test-e2e` (T14, #43), `make test-integration` (T28, #55), `make lint`, `make build`; `make help` lists them. `make build` (`npm run build`) writes a static site to `frontend/dist/`: `index.html`, hashed assets in `assets/`, `favicon.ico` and `robots.txt`, servable by any static file server that falls back to `index.html`; `npm run preview` serves it on port 4173 (T24, #46). Nothing serves it in production yet |
-| Docs | `_docs/` is current. Root `README.md` (#14). `frontend/AGENTS.md`, `frontend/README.md` and `frontend/src/routes/README.md` describe the client-only build; the Lovable notes and `frontend/.lovable/` are gone (T24, #46, which absorbed #13). The only mention of Lovable outside `_docs/` is the history sentence in the root README |
+| Tooling | `Makefile` at the repo root (T23, #36): `make install`, `make run` (both dev servers), `make test`, `make test-e2e` (T14, #43), `make test-integration` (T28, #55), `make lint`, `make build`, `make docker-build` and `make docker-run` (T25, #48), `make compose-up` and `make compose-down` (T27, #52), and `make screenshots`, which takes the README screenshots on demo data in the E2E stack (#59); `make help` lists them. `make build` (`npm run build`) writes a static site to `frontend/dist/`: `index.html`, hashed assets in `assets/`, `favicon.ico` and `robots.txt`, servable by any static file server that falls back to `index.html`; `npm run preview` serves it on port 4173 (T24, #46). The Docker image serves it (T25, #48) |
+| Docs | `_docs/` is current. Root `README.md` (#14), rewritten for first-time readers with screenshots (#59). Developer details are in `_docs/development.md`, `e2e/README.md` and `integration/README.md` (#59). `frontend/AGENTS.md`, `frontend/README.md` and `frontend/src/routes/README.md` describe the client-only build; the Lovable notes and `frontend/.lovable/` are gone (T24, #46, which absorbed #13). The only mention of Lovable outside `_docs/` is the history sentence in the root README |
 
 ### Original assessment, 2026-11-07
 
@@ -56,12 +57,12 @@ The rest of this section is the assessment as first written. It is the baseline 
 
 **Finished review cards come back (T02).** A throwaway test finished a three-card session, unmounted the page, and remounted it with the same query client. The real queue was empty, but the page showed "Card 1 of 3" with `die Sehnsucht`. Reviewing those cards again would wrongly lengthen their schedule. The test was removed afterwards.
 
-### Repository issues to resolve
+### Repository issues found (all resolved)
 
-- `AGENTS.md` links to `_docs/process.md`, which does not exist.
-- `frontend/AGENTS.md` still contains Lovable rules that contradict the move to Claude Code (T15).
-- `uv` is required by `AGENTS.md` but is not installed in this Codespace (T03).
-- The root `.gitignore` will not cover SQLite files or Python build output (T03).
+- `AGENTS.md` linked to `_docs/process.md`, which did not exist. Resolved: the file exists.
+- `frontend/AGENTS.md` contained Lovable rules that contradicted the move to Claude Code (T15). Resolved in T24 (#46), which absorbed #13.
+- `uv` was required by `AGENTS.md` but not installed in the Codespace. Resolved in T03 (#2).
+- The root `.gitignore` did not cover SQLite files or Python build output. Resolved in T03 (#2).
 
 ### Owner observations, 2026-11-08
 
@@ -164,6 +165,8 @@ Tasks are listed in implementation order. Issues were filed by priority, P0 firs
 Spec §4 lists the features excluded from the MVP, such as AI features and accounts. They are not repeated here.
 
 ## 4. Groomed tasks
+
+Archived as written at grooming time. The GitHub issue is the current version of each task, and new tasks are groomed in their issue only (see `_docs/team/pm.md`).
 
 ### T01: Frontend baseline: one package manager, lint passing ([#11](https://github.com/tingxuanwu/vocab-kasten/issues/11))
 
@@ -1718,11 +1721,11 @@ Nothing in the repository directs people or agents back to Lovable, and the app 
 
 ### T16: Project README ([#14](https://github.com/tingxuanwu/vocab-kasten/issues/14))
 
-**Priority:** P1. **Depends on:** T13 (done), T23 (the Makefile, done). Re-groomed 2026-11-13 against the current repo; the owner wants the README good enough for a CV or portfolio.
+**Priority:** P1. **Depends on:** T13 (done), T23 (the Makefile, done). Re-groomed 2026-11-13 against the current repo.
 
 ## Goal
 
-Someone who has never seen the project, such as a recruiter or a hiring manager, can understand what VocabKasten is, how it was built and how far it has got, and can install, run and test it from the README alone. The README is the front page of the repository and should be good enough to show on a CV or portfolio, without claiming anything that does not exist.
+Someone who has never seen the project, such as a recruiter or a hiring manager, can understand what VocabKasten is, how it was built and how far it has got, and can install, run and test it from the README alone. The README is the front page of the repository and should present the project well, without claiming anything that does not exist.
 
 ## Acceptance criteria
 
@@ -1790,7 +1793,7 @@ Every command, URL, path and variable in the README is checked against the repo 
 - Deployment guides, excluded by spec §10; a personal production setup is F11
 - Documenting CI and Playwright, added with T04 and T14; the README says only that they do not exist yet
 - Removing `frontend/AGENTS.md` Lovable text and the `reportLovableError`/meta leftovers: #13 (T15)
-- Adding a licence, CI badges, a live demo or a CV page
+- Adding a licence or a live demo
 - Producing the screenshot or GIF: owner task (open question 1)
 - Changing the Makefile, application code, tests or `openapi.yaml`. If the README work finds a command that does not work, report it on the issue as a follow-up instead of changing code in this task
 
@@ -1809,7 +1812,6 @@ Every command, URL, path and variable in the README is checked against the repo 
 3. Should the README mention that the first frontend prototype came from Lovable? This task assumes one factual line, because it is true and explains the history. Say if you would rather leave it out.
 4. Add a licence, and if so which? This task assumes none and does not mention one.
 5. Should the README name the AI tooling explicitly (Claude Code, agent roles PM/Engineer/QA)? This task assumes yes, because the workflow is part of what the portfolio shows.
-6. Should the README include the owner's name or a "built by" line for the CV? This task assumes no.
 
 ### T17: Keep search results stable while typing ([#15](https://github.com/tingxuanwu/vocab-kasten/issues/15))
 

@@ -31,6 +31,7 @@ Backlog Management
 Issue Grooming
 - Read the issue as written
 - Rewrite it using the template in `_docs/task-template.md`
+- Write the groomed task in the GitHub issue only: the issue is the source of truth. In `_docs/tasks.md`, only add or update the task's row in §3 with the issue link, and update the current state table in §1 when the task is done
 - Make the acceptance criteria checkable - someone should be able to
   point at the screen and say yes or no
 - Think about the edge cases the person who filed it did not consider
