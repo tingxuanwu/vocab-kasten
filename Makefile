@@ -4,7 +4,7 @@
 # `make test-integration` and `make test-e2e` need Docker with the compose plugin, and uv.
 
 .DEFAULT_GOAL := help
-.PHONY: help install run-backend run-frontend run test test-e2e test-integration lint build docker-build docker-run compose-up compose-down
+.PHONY: help install run-backend run-frontend run test test-e2e test-integration screenshots lint build docker-build docker-run compose-up compose-down
 
 ROOT := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 BACKEND := $(ROOT)backend
@@ -77,6 +77,15 @@ test-integration: ## Run the integration tests (integration/) against their own 
 	docker compose version >/dev/null 2>&1 || { echo "Docker Compose is not installed: docker compose version failed. Install the compose plugin."; exit 1; }; \
 	docker info >/dev/null 2>&1 || { echo "The Docker daemon is not reachable: docker info failed. Start Docker and try again."; exit 1; }
 	cd "$(INTEGRATION)" && uv run pytest
+
+# Takes the README screenshots (screenshots/*.png) on demo data, in the same throwaway compose
+# stack as `make test-e2e` (e2e/playwright.screenshots.config.ts). Run it after a UI change and
+# commit the new images. Needs the same tools as `make test-e2e`. Not run in CI.
+screenshots: ## Take the README screenshots on demo data (screenshots/); needs Docker
+	@command -v uv >/dev/null 2>&1 || { echo "Missing tool: uv. Install it as described in backend/README.md (Setup)."; exit 1; }; \
+	command -v docker >/dev/null 2>&1 || { echo "Docker is not installed: no docker command found. Install Docker."; exit 1; }; \
+	docker info >/dev/null 2>&1 || { echo "The Docker daemon is not reachable: docker info failed. Start Docker and try again."; exit 1; }
+	cd "$(E2E)" && npm run screenshots
 
 lint: ## Run frontend lint (eslint), then the type check (tsc); fail if either fails
 	@rc=0; \
