@@ -10,6 +10,9 @@
 # The Postgres credentials come from integration/compose-test.env (throwaway values),
 # never from your .env. The tests start and remove this stack themselves.
 #
+# The end-to-end test stack builds on this file too: docker-compose.yaml + this file +
+# docker-compose.e2e.yaml, under the project `vocabkasten-e2e` (`make test-e2e`).
+#
 # `db` is unchanged: no published port (Postgres stays unreachable from the host), and the
 # base file's volume `pgdata`, which compose names vocabkasten-it_pgdata here.
 

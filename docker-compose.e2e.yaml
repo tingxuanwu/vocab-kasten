@@ -1,0 +1,34 @@
+# TEST-ONLY override for the end-to-end tests (e2e/, `make test-e2e`).
+# Not for running the app: use docker-compose.yaml alone for that (`make compose-up`).
+#
+# Used on top of docker-compose.yaml and docker-compose.test.yaml, always under its own
+# project name, so the containers, network and volume are named after `vocabkasten-e2e`
+# and never touch yours or the integration test stack (`vocabkasten-it`):
+#
+#   docker compose -p vocabkasten-e2e --env-file integration/compose-test.env \
+#     -f docker-compose.yaml -f docker-compose.test.yaml -f docker-compose.e2e.yaml up -d --build --wait
+#
+# Playwright's global setup starts and removes this stack itself, through
+# integration/stack.py (the `E2E` stack). The Postgres credentials come from
+# integration/compose-test.env (throwaway values), never from your .env.
+
+services:
+  app:
+    # Its own tag, so an E2E build never retags `vocabkasten` or `vocabkasten-it`.
+    image: vocabkasten-e2e
+    # `!override` replaces the integration port instead of adding to it, so this stack
+    # runs next to `make test-integration`, `make run` and `make compose-up`.
+    # Only reachable from this machine (127.0.0.1).
+    ports: !override
+      - "127.0.0.1:${VOCABKASTEN_E2E_PORT:-18100}:8000"
+    environment:
+      # The test-only clock (backend/app/clock.py): the backend adds the seconds in this
+      # file to the real time on every request. Set only here, never in the app's own files.
+      VOCABKASTEN_CLOCK_OFFSET_FILE: /e2e-clock/clock-offset
+    volumes:
+      # A new host folder per run, created by e2e/support/global-setup.ts (folder 0755,
+      # file 0644, so the app's user can read it whatever the host user's uid is) and
+      # removed with the stack. Read-only: the app never writes it, the tests do.
+      # `:?` stops compose if the folder isn't given, instead of letting Docker create
+      # an empty root-owned folder.
+      - "${VOCABKASTEN_E2E_CLOCK_DIR:?the E2E clock folder; set by e2e/support/global-setup.ts}:/e2e-clock:ro"
