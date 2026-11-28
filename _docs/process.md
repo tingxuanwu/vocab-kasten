@@ -2,6 +2,7 @@
 - Read the acceptance criteria before starting and before closing
 - Commit regularly
 - Testing standards: `_docs/testing-standards.md`
+- After a UI change, run `make screenshots` and commit the new images in `screenshots/` (see `e2e/README.md`)
 
 Roles
 - PM - assesses the repository, manages and prioritizes the MVP backlog, and grooms tasks before implementation. Follows `_docs/team/pm.md`.

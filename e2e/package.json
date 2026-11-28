@@ -5,7 +5,8 @@
   "description": "Playwright end-to-end tests for VocabKasten: the real frontend, backend and database together (T14, #43)",
   "scripts": {
     "test": "playwright test",
-    "report": "playwright show-report"
+    "report": "playwright show-report",
+    "screenshots": "playwright test -c playwright.screenshots.config.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",
