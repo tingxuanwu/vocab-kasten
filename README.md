@@ -4,13 +4,13 @@
 
 A personal vocabulary notebook for people learning German: save a word the moment you meet it, add the meaning later, and review it with simple spaced repetition.
 
-Built as my project for the [AI Dev Tools Zoomcamp](https://github.com/DataTalksClub/ai-dev-tools-zoomcamp) by DataTalks.Club, with a team of AI agents in Claude Code (see [How it's built](#how-its-built)).
+This project is built by following the [AI Dev Tools Zoomcamp](https://github.com/DataTalksClub/ai-dev-tools-zoomcamp) by DataTalks.Club, with a team of AI agents in Claude Code (see [How it's built](#how-its-built)).
 
 ## Features
 
 ### Capture now, complete later
 
-Save a German word or phrase by typing or pasting it, even before you know what it means. Entries without a meaning are marked **No meaning yet**, and you add the English meaning, an explanation and an example sentence whenever you're ready. Browse, search, edit and delete everything you've collected.
+Save a German word or phrase by typing or pasting it, even without adding the meaning yet. Entries without a meaning are marked **No meaning yet**, and you add the English meaning, an explanation and an example sentence whenever you're ready. Browse, search, edit and delete everything you've collected.
 
 <img src="screenshots/vocabulary.png" alt="The Vocabulary page: a quick-capture box, a search field, and word cards, two of them marked No meaning yet" width="800">
 
@@ -22,11 +22,10 @@ Flashcards for every word that has a meaning. Reveal the answer, then choose **A
 
 ### See your progress
 
-A dashboard with the words you've collected, the words reviewed this week, and your reviews per day from Monday to Sunday.
+A dashboard with the words you've collected, the words reviewed this week, and your reviews per day.
 
 <img src="screenshots/dashboard.png" alt="The dashboard: 14 words collected, 9 reviewed this week, and a bar chart of reviews per day from Monday to Friday" width="800">
 
-The interface and the meanings are in English.
 
 ## Tech stack
 
@@ -93,13 +92,12 @@ Integration and end-to-end tests each start their own throwaway compose stack an
 
 - **No accounts or authentication:** there is one learner, and anyone who can reach the app can read and change all data. Don't expose it to the internet.
 - **No database migrations:** tables are created at startup, so a schema change means starting with an empty database.
-- **Not hosted yet:** it runs on your own machine.
 
 ## Roadmap
 
 - [ ] Deploy to a server, with continuous deployment from GitHub Actions
-- [ ] Import existing word lists
-- [ ] Database migrations
-- [ ] User accounts and authentication
+- [ ] Enable database migrations supporting future changes to the data model 
+- [ ] Add user accounts and authentication
+- [ ] Explore AI features, such as suggested word connections, meanings, and example sentences.
 
 The full backlog is in [`_docs/tasks.md`](_docs/tasks.md), and the scope decisions in [`_docs/spec.md`](_docs/spec.md).
