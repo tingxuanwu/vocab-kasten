@@ -9,7 +9,7 @@
 // Every reviewed word is reviewed exactly once, so "Words reviewed this week" (distinct
 // words) equals the sum of the bars (every review).
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "../support/fixtures";
 import { resetClock, setClockOffset } from "../support/clock";
 import { REPO_ROOT } from "../support/env";
@@ -88,10 +88,24 @@ function setBackendTime(instant: Date): void {
   setClockOffset(Math.round((instant.getTime() - Date.now()) / 1000));
 }
 
-async function shoot(page: Page, name: string): Promise<void> {
+/**
+ * Screenshots the full width, from the top down to `last` plus `margin` CSS pixels: no half
+ * cards, no empty space. The margin must be smaller than the gap to whatever comes next.
+ */
+async function shoot(page: Page, name: string, last: Locator, margin = 40): Promise<void> {
   // Wait for web fonts, so the screenshot never shows the fallback font.
   await page.evaluate(() => document.fonts.ready);
-  await page.screenshot({ path: join(OUT_DIR, name), animations: "disabled", caret: "hide" });
+  const box = await last.boundingBox();
+  if (!box) throw new Error(`${name}: the last element to include is not visible`);
+  const width = page.viewportSize()!.width;
+  const height = Math.ceil(box.y + box.height + margin);
+  await page.screenshot({
+    path: join(OUT_DIR, name),
+    animations: "disabled",
+    caret: "hide",
+    fullPage: true,
+    clip: { x: 0, y: 0, width, height },
+  });
 }
 
 test("README screenshots", async ({ page, api }) => {
@@ -112,20 +126,21 @@ test("README screenshots", async ({ page, api }) => {
 
   await page.goto("/vocabulary");
   await expect(page.getByText("No meaning yet").first()).toBeVisible();
-  await shoot(page, "vocabulary.png");
+  // Down to the third row of cards: the two incomplete words, then four complete ones.
+  await shoot(page, "vocabulary.png", page.getByRole("link", { name: /^der Termin/ }), 8);
 
   await page.goto("/review");
   await expect(page.getByTestId("card-term")).toHaveText(DUE[0].term);
   await page.getByRole("button", { name: "Reveal answer" }).click();
   await page.getByRole("button", { name: "Show example" }).click();
   await expect(page.getByText(DUE[0].example_sentence!)).toBeVisible();
-  await shoot(page, "review.png");
+  await shoot(page, "review.png", page.getByRole("button", { name: "Remembered" }));
 
   await page.goto("/");
   const total = REVIEWED.length + DUE.length + INCOMPLETE.length;
   await expect(page.getByText(String(total), { exact: true })).toBeVisible();
   await expect(page.getByText(String(REVIEWED.length), { exact: true }).first()).toBeVisible();
-  await shoot(page, "dashboard.png");
+  await shoot(page, "dashboard.png", page.getByRole("img", { name: /Review activity this week/ }).locator("xpath=.."));
 
   resetClock();
 });
