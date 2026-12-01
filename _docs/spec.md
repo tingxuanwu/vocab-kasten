@@ -19,8 +19,7 @@ The core product principle is frictionless capture: learners should be
 able to save an interesting word immediately, even when they do not yet
 know its meaning, and complete the entry later.
 
-The MVP is intentionally small, dependable, and suitable for a first
-portfolio project. It does not depend on a live AI service. Its
+The MVP is intentionally small and dependable. It does not depend on a live AI service. Its
 architecture should leave room for future AI-assisted suggestions and
 additional localization without implementing those capabilities now.
 
